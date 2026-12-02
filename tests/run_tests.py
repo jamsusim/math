@@ -727,6 +727,7 @@ def _j(ctx, expr):
 
 def _grid_sheet():
     return {"typeId": "g10-add", "menuId": "g10-add", "kind": "grid10", "count": 2,
+            "sheetNo": "261202-20202",
             "title": "초1~2 보충학습", "subtitle": "1) 10×10칸 (한 자리 수의 덧셈)",
             "problems": [{}, {}]}
 
@@ -813,6 +814,8 @@ def test_records(ctx):
     check(rec["perSetSec"] == 105, "10×10 기록 판당 오류")
     check(rec["targetSec"] == 120 and rec["sets"] == 2, "10×10 기록 목표/판수 오류")
     check(rec["date"] == "2026-12-02", "기록 날짜 오류")
+    check(rec["sheetNo"] == "261202-20202", "기록에 문제번호가 붙지 않음")
+    check(rec["op"] == "+" and rec["kind"] == "grid10", "기록의 종류/연산 오류")
     rec2 = _j(ctx, "Records.recordFromSheet(%s,{min:2,sec:0,wrong:1},{date:'2026-12-01',seq:2})" %
               json.dumps(_list_sheet(10), ensure_ascii=False))
     check(rec2["total"] == 10 and rec2["timeSec"] == 120, "일반 연산 기록 오류")

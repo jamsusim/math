@@ -5,7 +5,7 @@
 - 샘플 기록을 넣고 10×10칸 2분 목표 그래프·연산 오답률 화면·답지 체크 입력폼 스크린샷
 - 기록표 인쇄 PDF
 
-사용: python3 tools/shoot_records.py [base_url] [out_dir]
+사용: python3 tools/shoot_records.py [base_url] [out_dir] [파일이름 앞말]
 """
 import datetime
 import functools
@@ -133,6 +133,10 @@ def inject(page, key, payload):
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else None
     out = sys.argv[2] if len(sys.argv) > 2 else OUT
+    pre = sys.argv[3] if len(sys.argv) > 3 else ""
+
+    def shot(name):
+        page.screenshot(path=os.path.join(out, pre + name))
     os.makedirs(out, exist_ok=True)
     local = None
     if not base:
@@ -160,7 +164,7 @@ def main():
         inject(page, "mathPractice.records.v1", V1_ONLY)
         page.locator("#recordsBox").scroll_into_view_if_needed()
         page.wait_for_timeout(200)
-        page.screenshot(path=os.path.join(out, "rec-00-v1-migrated.png"))
+        shot("rec-00-v1-migrated.png")
         v2 = page.evaluate("() => localStorage.getItem('mathPractice.records.v2')")
         items = json.loads(v2)["items"] if v2 else []
         print("v1 변환:", len(items), "건", items[0]["wrong"] if items else "-")
@@ -171,35 +175,35 @@ def main():
         inject(page, "mathPractice.records.v2", {"v": 2, "items": sample_items()})
         page.locator("#recordsBox").scroll_into_view_if_needed()
         page.wait_for_timeout(300)
-        page.screenshot(path=os.path.join(out, "rec-01-box.png"))
+        shot("rec-01-box.png")
 
         # 그래프(10×10칸)
         page.locator("#recOpenBtn").click()
         page.wait_for_timeout(500)
-        page.screenshot(path=os.path.join(out, "rec-02-grid-top.png"))
+        shot("rec-02-grid-top.png")
         page.evaluate("() => { const b = document.getElementById('recOverlay'); b.scrollTop = 330; }")
         page.wait_for_timeout(300)
-        page.screenshot(path=os.path.join(out, "rec-03-grid-chart.png"))
+        shot("rec-03-grid-chart.png")
         page.evaluate("() => { const b = document.getElementById('recOverlay'); b.scrollTop = 760; }")
         page.wait_for_timeout(300)
-        page.screenshot(path=os.path.join(out, "rec-04-grid-table.png"))
+        shot("rec-04-grid-table.png")
 
         # 곱셈만 보기
         page.locator("#recBody [data-op='×']").click()
         page.wait_for_timeout(300)
         page.evaluate("() => { const b = document.getElementById('recOverlay'); b.scrollTop = 0; }")
         page.wait_for_timeout(200)
-        page.screenshot(path=os.path.join(out, "rec-05-grid-mul.png"))
+        shot("rec-05-grid-mul.png")
         page.locator("#recBody [data-op='all']").click()
         page.wait_for_timeout(200)
 
         # 연산·진단
         page.locator("#recBody [data-seg='calc']").click()
         page.wait_for_timeout(400)
-        page.screenshot(path=os.path.join(out, "rec-06-calc-top.png"))
+        shot("rec-06-calc-top.png")
         page.evaluate("() => { const b = document.getElementById('recOverlay'); b.scrollTop = 620; }")
         page.wait_for_timeout(300)
-        page.screenshot(path=os.path.join(out, "rec-07-calc-weak.png"))
+        shot("rec-07-calc-weak.png")
 
         # 단원 하나 고르기
         page.evaluate("() => { const b = document.getElementById('recOverlay'); b.scrollTop = 0; }")
@@ -207,7 +211,7 @@ def main():
         sel = "m51a-mix12" if "m51a-mix12" in opts else (opts[1] if len(opts) > 1 else "all")
         page.select_option("#recTypeSel", sel)
         page.wait_for_timeout(400)
-        page.screenshot(path=os.path.join(out, "rec-08-calc-one.png"))
+        shot("rec-08-calc-one.png")
         print("단원 옵션:", opts)
 
         # 다시 뽑기 → 그 유형 문제지가 나오는지
@@ -218,7 +222,7 @@ def main():
         open_after = page.eval_on_selector("#recOverlay", "e => e.classList.contains('on')")
         meta = page.eval_on_selector("#sheetMeta", "e => e.textContent")
         print("다시 뽑기 후:", meta, "| 기록창 열림:", open_after)
-        page.screenshot(path=os.path.join(out, "rec-09-repick.png"))
+        shot("rec-09-repick.png")
 
         # ---------- 3) 10×10칸 답지 체크 입력폼 ----------
         page.get_by_role("button", name="영역별 연산").click()
@@ -236,23 +240,31 @@ def main():
         page.fill("#gfMin", "1")
         page.fill("#gfSec", "48")
         page.wait_for_timeout(200)
-        page.screenshot(path=os.path.join(out, "rec-10-grade-form.png"))
+        shot("rec-10-grade-form.png")
         page.locator("#gfSave").click()
         page.wait_for_timeout(500)
-        page.screenshot(path=os.path.join(out, "rec-11-grade-saved.png"))
+        shot("rec-11-grade-saved.png")
         page.locator("#ovClose").click()
         page.wait_for_timeout(300)
         page.locator("#recordsBox").scroll_into_view_if_needed()
         page.wait_for_timeout(300)
-        page.screenshot(path=os.path.join(out, "rec-12-box-after.png"))
+        shot("rec-12-box-after.png")
         last = page.evaluate("() => JSON.parse(localStorage.getItem('mathPractice.records.v2')).items.slice(-1)[0]")
         print("방금 저장:", {k: last[k] for k in ("date", "kind", "total", "correct", "timeSec", "sets", "targetSec")})
+
+        # ---------- 3-1) 기록에서 그 문제지 정답 다시 열기 ----------
+        page.locator("#recordsBody [data-rec-answer]").first.click()
+        page.wait_for_timeout(600)
+        print("기록에서 정답 열기:", page.eval_on_selector("#ovTitle", "e => e.textContent"))
+        page.screenshot(path=os.path.join(out, pre + "rec-13-record-answer.png"))
+        page.locator("#ovClose").click()
+        page.wait_for_timeout(300)
 
         # ---------- 4) 기록표 인쇄 PDF ----------
         page.locator("#recPrintBtn").click()
         page.wait_for_timeout(500)
         page.emulate_media(media="print")
-        page.pdf(path=os.path.join(out, "rec-print-records.pdf"), format="A4", print_background=True,
+        page.pdf(path=os.path.join(out, pre + "rec-print-records.pdf"), format="A4", print_background=True,
                  margin={"top": "10mm", "bottom": "10mm", "left": "9mm", "right": "9mm"})
         page.emulate_media(media=None)
 

@@ -324,6 +324,7 @@ var Records = (function () {
       menuId: sheet.menuId || sheet.typeId || '',
       title: sheet.title || '',
       subtitle: sheet.subtitle || '',
+      sheetNo: sheet.sheetNo || '',
       kind: kind,
       total: total,
       wrong: wrong,
