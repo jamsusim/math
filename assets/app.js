@@ -375,13 +375,15 @@
       var cls = rate >= 90 ? 'good' : (rate >= 70 ? 'mid' : 'bad');
       return '<tr>' +
         '<td>' + r.date.slice(5).replace('-', '/') + '</td>' +
-        '<td>' + Render.esc(r.title) + '</td>' +
+        '<td class="title">' + Render.esc(r.title) + '</td>' +
         '<td class="num">' + r.correct + '/' + r.total + '</td>' +
         '<td class="num"><span class="rate ' + cls + '">' + rate + '%</span></td>' +
         '<td><button type="button" data-rec="' + (recs.length - 1 - idx) + '">결과보기</button></td>' +
         '</tr>';
     }).join('');
-    box.innerHTML = '<table><thead><tr><th>날짜</th><th>문제지</th><th>정답/문항</th><th>정답률</th><th></th></tr></thead>' +
+    box.innerHTML = '<table><colgroup><col style="width:52px"><col><col style="width:58px">' +
+      '<col style="width:50px"><col style="width:64px"></colgroup>' +
+      '<thead><tr><th>날짜</th><th>문제지</th><th>정답</th><th>정답률</th><th></th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table>';
     Array.prototype.forEach.call(box.querySelectorAll('button[data-rec]'), function (b) {
       b.addEventListener('click', function () {
@@ -505,6 +507,19 @@
       openAnswer($('qrType').value, no, parseInt($('qrCount').value, 10) || 10);
     };
     fillQrTypes();
+    $('qrType').addEventListener('change', function () {
+      var def = MathGen.byId[this.value];
+      if (!def) return;
+      var n = def.fixedCount || (def.kind === 'grid10' ? 2 : (def.kind === 'clock' ? 12 : (def.defaultCount || 10)));
+      var opts = Array.prototype.map.call($('qrCount').options, function (o) { return o.value; });
+      if (opts.indexOf(String(n)) >= 0) $('qrCount').value = String(n);
+      else {
+        var opt = document.createElement('option');
+        opt.value = String(n); opt.textContent = n + '문제';
+        $('qrCount').appendChild(opt);
+        $('qrCount').value = String(n);
+      }
+    });
 
     bindList($('diagList'));
     bindList($('gradeList'));

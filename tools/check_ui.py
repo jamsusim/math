@@ -80,7 +80,7 @@ def main():
         # 4) '풀었음' 체크
         page.get_by_role("button", name="학년별 연산").click()
         page.wait_for_timeout(200)
-        page.locator(".typerow .chk").first.click()
+        page.locator("#gradeList .typerow .chk").first.click()
         page.wait_for_timeout(300)
         solved = page.eval_on_selector_all(".solved-tag", "els=>els.length")
         print("풀었음 표시:", solved, "개")
