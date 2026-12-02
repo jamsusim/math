@@ -50,6 +50,8 @@ var MathGen = (function () {
   /* 받침에 맞는 조사 (마지막 숫자를 읽었을 때 받침이 있는지) */
   function josaEun(n) { return [0, 1, 3, 6, 7, 8].indexOf(Math.abs(n) % 10) >= 0 ? '은' : '는'; }
   function josaI(n) { return [0, 1, 3, 6, 7, 8].indexOf(Math.abs(n) % 10) >= 0 ? '이' : '가'; }
+  /* '으로/로' — 끝자리를 읽었을 때 받침이 ㄹ 이 아닌 받침이 있으면 '으로' */
+  function josaRo(n) { return [0, 3, 6].indexOf(Math.abs(n) % 10) >= 0 ? '으로' : '로'; }
 
   /* ================= 자리수 도우미 ================= */
   function digits(n) { return String(n).split('').map(Number); }
@@ -492,12 +494,12 @@ var MathGen = (function () {
   /* ================= 3-2 4단원 분수 ================= */
   function fracWrite(rng) {
     var d = rng.int(2, 9), n = rng.int(1, d - 1);
-    return P([T('전체를 똑같이 ' + d + '로 나눈 것 중 ' + n + '개는 전체의 '), BOX(), T(' 입니다.')],
+    return P([T('전체를 똑같이 ' + d + josaRo(d) + ' 나눈 것 중 ' + n + '개는 전체의 '), BOX(), T(' 입니다.')],
       [F(n, d)], { kind: 'represent', n: n, d: d });
   }
   function fracOf(rng) {
     var d = rng.int(2, 9), k = rng.int(2, 12), total = d * k, n = rng.int(1, d - 1);
-    return P([T(total + '의 '), F(n, d), T('은 '), BOX(), T('입니다.')],
+    return P([T(total + '의 '), F(n, d), T(josaEun(n) + ' '), BOX(), T('입니다.')],
       [T(String(total / d * n))], { kind: 'ofQuantity', total: total, n: n, d: d, value: total / d * n });
   }
   function improperMixed(rng) {
@@ -771,7 +773,7 @@ var MathGen = (function () {
   }
   function oneFracOf(rng) {
     var d = rng.int(2, 9), k = rng.int(2, 9), total = d * k * 2, n = rng.int(1, d - 1);
-    return P([T(total + '의 '), F(n, d), T('은 '), BOX(), T('입니다')],
+    return P([T(total + '의 '), F(n, d), T(josaEun(n) + ' '), BOX(), T('입니다')],
       [T(String(total / d * n))], { kind: 'ofQuantity', total: total, n: n, d: d });
   }
   function oneVolUnit(rng) {
