@@ -1,3 +1,7 @@
+#!/usr/bin/env python3
+"""로컬에서 초4·초5 화면을 390px 로 찍어 확인한다 (인쇄 대화상자는 띄우지 않음).
+사용: python3 tools/shoot_45.py   (결과: downloads/math-practice/new-*.png)
+"""
 import functools, http.server, os, socketserver, sys, threading, time
 from playwright.sync_api import sync_playwright
 
