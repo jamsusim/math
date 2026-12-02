@@ -11,6 +11,7 @@
     typeId: null,
     count: 10,
     custom: 20,
+    customMode: false,
     pages: 1,
     base: randomBase(),
     diagGrade: '3-1',
@@ -214,6 +215,7 @@
     if (m.kind === 'grid10') state.count = 2;
     if (m.kind === 'clock') state.count = 12;
     state.pages = 1;
+    state.customMode = false;
     state.base = randomBase();
     saveSettings();
     renderPanels();
@@ -240,6 +242,17 @@
     }).join('');
     sel.value = String(state.count);
     if (opts.length === 1) sel.disabled = true; else sel.disabled = false;
+    var custom = $('customCount');
+    if (custom) {
+      var isCustom = opts.some(function (o) { return o.v === 'custom'; });
+      if (isCustom && state.customMode) {
+        custom.classList.remove('hidden');
+        custom.value = String(state.count);
+        sel.value = 'custom';
+      } else {
+        custom.classList.add('hidden');
+      }
+    }
     $('selPages').value = String(state.pages);
 
     state.sheets = [];
@@ -398,7 +411,7 @@
     save(LS_SET, {
       tab: state.tab, typeId: state.typeId, count: state.count, pages: state.pages,
       base: state.base, diagGrade: state.diagGrade, gradeGrade: state.gradeGrade,
-      areaName: state.areaName, custom: state.custom
+      areaName: state.areaName, custom: state.custom, customMode: state.customMode
     });
   }
   function restoreSettings() {
@@ -413,6 +426,7 @@
     state.gradeGrade = s.gradeGrade || '3-1';
     state.areaName = s.areaName || '10×10칸';
     state.custom = s.custom || 20;
+    state.customMode = !!s.customMode;
   }
 
   /* ---------------- 탭 ---------------- */
@@ -467,13 +481,26 @@
     });
 
     $('selCount').addEventListener('change', function () {
+      var custom = $('customCount');
       if (this.value === 'custom') {
-        var v = parseInt(window.prompt('문제 수를 입력하세요 (1~40)', String(state.custom)) || '', 10);
-        if (!v || v < 1 || v > 40) { this.value = String(state.count); return; }
-        state.custom = v; state.count = v;
-      } else {
-        state.count = parseInt(this.value, 10);
+        state.customMode = true;
+        state.count = state.custom;
+        buildSheets();
+        custom.focus();
+        return;
       }
+      state.customMode = false;
+      custom.classList.add('hidden');
+      state.count = parseInt(this.value, 10);
+      buildSheets();
+    });
+    $('customCount').addEventListener('change', function () {
+      var v = parseInt(this.value, 10);
+      if (!v || v < 1) v = 1;
+      if (v > 40) v = 40;
+      this.value = String(v);
+      state.custom = v;
+      state.count = v;
       buildSheets();
     });
     $('selPages').addEventListener('change', function () {

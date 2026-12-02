@@ -78,6 +78,12 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 }
 @media (min-width: 560px) { .selects { grid-template-columns: 1fr 1fr; } }
 
+.count-field { display: flex; gap: 6px; }
+.count-field select { flex: 1; }
+.count-field input { width: 84px; padding: 9px 10px; border: 1px solid var(--line-strong);
+  border-radius: 8px; background: #fff; font-size: 14px; font-weight: 600; }
+.count-field input.hidden { display: none; }
+
 .typelist { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .typerow {
   display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
