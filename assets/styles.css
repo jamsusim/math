@@ -71,6 +71,7 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 }
 .chip.on { background: #fff; color: var(--accent); border-color: var(--accent); }
 .chip[disabled] { opacity: .45; }
+.chip.soon { color: #8b9099; border-style: dashed; }
 
 .selects { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 8px; }
 .selects select {
@@ -341,6 +342,8 @@ table.g10 th.op { width: 2.2em; font-size: 15px; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: var(--ink-soft); line-height: 1.6; }
 .soon { padding: 20px 12px; text-align: center; color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
+.pick-hint { text-align: center; color: var(--ink-soft); font-size: 13px; padding: 28px 12px; }
+.pick-hint.hidden { display: none; }
 
 /* ================= 인쇄 ================= */
 #printRoot { display: none; }

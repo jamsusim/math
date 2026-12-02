@@ -16,6 +16,7 @@
     base: randomBase(),
     diagGrade: '3-1',
     gradeGrade: '3-1',
+    gradeSelected: '3',
     areaName: '10×10칸',
     sheets: []
   };
@@ -127,12 +128,17 @@
     items.forEach(function (it) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'chip' + (it.value === current ? ' on' : '');
+      b.className = 'chip' + (it.value === current ? ' on' : '') + (it.soon ? ' soon' : '');
       b.textContent = it.label;
       if (it.disabled) b.disabled = true;
-      b.addEventListener('click', function () { onPick(it.value); });
+      b.addEventListener('click', function () { onPick(it.value, it); });
       el.appendChild(b);
     });
+  }
+
+  function gradeLabel(v) {
+    var map = { '1': '초1', '2': '초2', '3': '초3', '4': '초4', '5': '초5', '6': '초6', 'm1': '중1', 'm2': '중2', 'm3': '중3' };
+    return map[v] || v;
   }
 
   var GRADES = [
@@ -148,14 +154,34 @@
     renderList($('diagList'), list);
   }
 
+  function soonText(label) {
+    return '<div class="soon"><b>' + Render.esc(label) + '</b> 목차는 아직 준비 중입니다.<br>' +
+      '지금은 초3-1·초3-2 연산과 초4-1 각도까지 쓸 수 있어요.</div>';
+  }
+
   function renderGrade() {
     chips($('gradeChips'), [
-      { value: '1', label: '초1', disabled: true }, { value: '2', label: '초2', disabled: true },
-      { value: '3', label: '초3' }, { value: '4', label: '초4', disabled: true },
-      { value: '5', label: '초5', disabled: true }, { value: '6', label: '초6', disabled: true },
-      { value: 'm1', label: '중1', disabled: true }, { value: 'm2', label: '중2', disabled: true },
-      { value: 'm3', label: '중3', disabled: true }
-    ], '3', function (v) { if (v === '3') return; });
+      { value: '1', label: '초1', soon: true }, { value: '2', label: '초2', soon: true },
+      { value: '3', label: '초3' }, { value: '4', label: '초4', soon: true },
+      { value: '5', label: '초5', soon: true }, { value: '6', label: '초6', soon: true },
+      { value: 'm1', label: '중1', soon: true }, { value: 'm2', label: '중2', soon: true },
+      { value: 'm3', label: '중3', soon: true }
+    ], state.gradeSelected || '3', function (v, item) {
+      if (item && item.soon) {
+        state.gradeSelected = v;
+        renderGrade();
+        $('gradeSelects').innerHTML = '';
+        $('gradeList').innerHTML = soonText(item.label);
+        return;
+      }
+      state.gradeSelected = v;
+      renderGrade();
+    });
+    if (state.gradeSelected && state.gradeSelected !== '3') {
+      $('gradeSelects').innerHTML = '';
+      $('gradeList').innerHTML = soonText(gradeLabel(state.gradeSelected));
+      return;
+    }
     var semester = state.gradeGrade;
     var units = [];
     MathGen.menu.forEach(function (m) {
@@ -187,18 +213,29 @@
     var names = [];
     menuOf('area').forEach(function (m) { if (names.indexOf(m.area) < 0) names.push(m.area); });
     var items = names.map(function (n) { return { value: n, label: n }; });
-    items.push({ value: '__soon1', label: '혼합계산', disabled: true });
-    items.push({ value: '__soon2', label: '어림하기', disabled: true });
-    items.push({ value: '__soon3', label: '비와 비율', disabled: true });
-    chips($('areaChips'), items, state.areaName, function (v) { state.areaName = v; renderArea(); });
+    items.push({ value: '__soon1', label: '혼합계산', soon: true });
+    items.push({ value: '__soon2', label: '어림하기', soon: true });
+    items.push({ value: '__soon3', label: '비와 비율', soon: true });
+    chips($('areaChips'), items, state.areaName, function (v, item) {
+      state.areaName = v;
+      renderArea();
+      if (item && item.soon) $('areaList').innerHTML = soonText(item.label);
+    });
+    if (String(state.areaName).indexOf('__soon') === 0) {
+      $('areaList').innerHTML = soonText(
+        state.areaName === '__soon1' ? '혼합계산' : (state.areaName === '__soon2' ? '어림하기' : '비와 비율'));
+      return;
+    }
     var list = menuOf('area', function (m) { return m.area === state.areaName; });
     renderList($('areaList'), list);
   }
 
   function renderGeo() {
     chips($('geoChips'), [
-      { value: '4-1', label: '초4-1' }, { value: '4-2', label: '초4-2', disabled: true }
-    ], '4-1', function () { });
+      { value: '4-1', label: '초4-1' }, { value: '4-2', label: '초4-2', soon: true }
+    ], '4-1', function (v, item) {
+      if (item && item.soon) { $('geoList').innerHTML = soonText('초4-2'); }
+    });
     renderList($('geoList'), menuOf('geo'));
   }
 
@@ -220,7 +257,7 @@
     saveSettings();
     renderPanels();
     buildSheets();
-    $('controls').classList.remove('hidden');
+    updateSheetVisibility();
     $('sheetArea').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -430,6 +467,29 @@
   }
 
   /* ---------------- 탭 ---------------- */
+  function typeFitsTab() {
+    var def = MathGen.byId[state.typeId];
+    if (!def || state.tab === 'qr') return false;
+    if (def.tab !== state.tab) return false;
+    if (state.tab === 'area' && def.area && def.area !== state.areaName) return false;
+    if (state.tab === 'grade' && (def.grade !== state.gradeGrade || def.unit !== state.gradeUnit)) return false;
+    if (state.tab === 'diag' && def.grade !== state.diagGrade) return false;
+    return true;
+  }
+
+  function updateSheetVisibility() {
+    var show = typeFitsTab();
+    $('controls').classList.toggle('hidden', !show);
+    $('sheetArea').style.display = show ? '' : 'none';
+    $('pickHint').classList.toggle('hidden', show || state.tab === 'qr');
+    ['dockPrint', 'dockPrintAns'].forEach(function (id) {
+      var b = $(id);
+      if (!b) return;
+      b.disabled = !show;
+      b.style.opacity = show ? '' : '.45';
+    });
+  }
+
   function setTab(tab) {
     state.tab = tab;
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
@@ -438,8 +498,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('.panel'), function (p) {
       p.classList.toggle('on', p.id === 'panel-' + tab);
     });
-    $('controls').classList.toggle('hidden', tab === 'qr' || !state.typeId);
-    $('sheetArea').style.display = tab === 'qr' ? 'none' : '';
+    updateSheetVisibility();
     saveSettings();
   }
 
@@ -559,7 +618,7 @@
     }
     setTab(state.tab === 'qr' ? 'qr' : state.tab);
     buildSheets();
-    $('controls').classList.toggle('hidden', state.tab === 'qr');
+    updateSheetVisibility();
     renderRecords();
 
     var parsed = parseHash();
