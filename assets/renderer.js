@@ -148,8 +148,17 @@ var Render = (function () {
     h += '</div></header>';
     return h;
   }
+  /* QR 에 넣을 주소. 실제로 열려 있는 주소를 그대로 쓰고,
+     로컬에서 확인할 때만 배포 주소로 대신한다(인쇄물이 localhost 를 가리키면 안 되므로). */
+  var CANONICAL = 'https://jamsusim.github.io/math/';
+  function siteBase() {
+    if (typeof location === 'undefined' || !location.hostname) return CANONICAL;
+    if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/.test(location.hostname)) return CANONICAL;
+    if (location.protocol === 'file:') return CANONICAL;
+    return location.origin + location.pathname.replace(/[^/]*$/, '');
+  }
   function opts_url(sheet) {
-    return 'https://jamsusim.github.io/math-practice/#ans=' + encodeURIComponent(sheet.sheetNo) +
+    return siteBase() + '#ans=' + encodeURIComponent(sheet.sheetNo) +
       '&type=' + encodeURIComponent(sheet.typeId) + '&count=' + encodeURIComponent(sheet.count);
   }
 
@@ -268,7 +277,8 @@ var Render = (function () {
     tokenHTML: tokenHTML,
     clockSVG: clockSVG,
     esc: esc,
-    answerURL: opts_url
+    answerURL: opts_url,
+    siteBase: siteBase
   };
 })();
 if (typeof module !== 'undefined') module.exports = Render;
