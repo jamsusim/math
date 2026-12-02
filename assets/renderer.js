@@ -32,31 +32,36 @@ var Render = (function () {
   }
 
   function divHTML(t) {
-    var h = '<span class="divv"><b class="dv-d">' + esc(t.d) + '</b><i class="dv-bar">)</i><span class="dv-body">';
-    h += '<b class="dv-q">' + (t.q === null || t.q === undefined ? '' : esc(t.q) + (t.r ? ' … ' + esc(t.r) : '')) + '</b>';
+    var q = (t.q === null || t.q === undefined) ? '' : esc(t.q) + (t.r ? ' … ' + esc(t.r) : '');
+    var h = '<span class="divv">';
+    h += '<b class="dv-q">' + q + '</b>';
+    h += '<b class="dv-d">' + esc(t.d) + '<i class="dv-bar">)</i></b>';
     h += '<b class="dv-n">' + esc(t.n) + '</b>';
-    return h + '</span></span>';
+    return h + '</span>';
   }
 
   function tvHTML(t) {
     var unit = t.unit === 'volume' ? ['L', 'mL'] : (t.unit === 'weight' ? ['kg', 'g'] : ['시간', '분', '초']);
     var isTime = !t.unit;
-    var h = '<span class="tvert">';
+    var cols = isTime ? 3 : 2;
+    var h = '<span class="tvert' + (isTime ? '' : ' tv2') + '">';
     h += '<i class="tv-row tv-head"><b></b><b>' + unit[0] + '</b><b>' + unit[1] + '</b>' +
       (isTime ? '<b>' + unit[2] + '</b>' : '') + '</i>';
     function row(op, arr, isAns) {
       var s = '<i class="tv-row' + (isAns ? ' tv-ans' : '') + '"><b class="tv-op">' + op + '</b>';
-      if (isTime) {
-        s += '<b>' + esc(arr[0]) + '</b><b>' + pad2(arr[1]) + '</b><b>' + pad2(arr[2]) + '</b>';
-      } else {
-        s += '<b>' + esc(arr[0]) + '</b><b>' + pad3(arr[1]) + '</b>';
+      for (var i = 0; i < cols; i++) {
+        var v = '';
+        if (arr && arr[i] !== undefined && arr[i] !== null && arr[i] !== '') {
+          v = (i === 0) ? String(arr[0]) : (isTime ? pad2(arr[i]) : pad3(arr[i]));
+        }
+        s += '<b>' + esc(v) + '</b>';
       }
       return s + '</i>';
     }
     h += row('', t.a, false);
     h += row(t.op, t.b, false);
     h += '<i class="tv-rule"></i>';
-    h += row('', t.res || ['', ''], true);
+    h += row('', t.res, true);
     return h + '</span>';
   }
   function pad2(v) { v = String(v); return v.length < 2 ? '0' + v : v; }

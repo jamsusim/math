@@ -125,6 +125,13 @@ def validate(type_id, sheet, problems):
     for p in problems:
         s = problem_text(p)
         meta = p.get("meta") or {}
+        for tok in (p.get("tokens") or []):
+            if tok["k"] == "v":
+                check(tok.get("ans") in (None, ""), "%s: 문제지에 세로셈 답이 찍힘 %r" % (type_id, s))
+            elif tok["k"] == "tv":
+                check(tok.get("res") in (None, ""), "%s: 문제지에 시간/들이 답이 찍힘 %r" % (type_id, s))
+            elif tok["k"] == "dv":
+                check(tok.get("q") in (None, ""), "%s: 문제지에 나눗셈 몫이 찍힘 %r" % (type_id, s))
         if meta:
             check(len(p.get("answer") or []) > 0, "%s: 정답 없음 %r" % (type_id, s))
 
@@ -264,12 +271,15 @@ def validate(type_id, sheet, problems):
             check(want == got, "%s: 시간 계산 오류 %r" % (type_id, problem_text(p)))
             check(0 <= res[1] < 60 and 0 <= res[2] < 60, "%s: 분·초 범위 오류" % type_id)
 
-    if type_id in ("m32e-vol-sum-h", "m32e-vol-sum-v"):
+    if type_id in ("m32e-vol-sum-h", "m32e-vol-sum-v", "m32e-weight-sum-h", "m32e-weight-sum-v"):
         for p in problems:
-            check(p["meta"]["total"] >= 0, "%s: 음수 들이" % type_id)
-    if type_id in ("m32e-weight-sum-h", "m32e-weight-sum-v"):
-        for p in problems:
-            check(p["meta"]["total"] >= 0, "%s: 음수 무게" % type_id)
+            meta = p["meta"]
+            a, b = meta["a"], meta["b"]
+            ta, tb = a[0] * 1000 + a[1], b[0] * 1000 + b[1]
+            want = ta + tb if meta["op"] == "+" else ta - tb
+            check(want == meta["total"] and want >= 0, "%s: 들이·무게 계산 오류 %r" % (type_id, problem_text(p)))
+            ans = p["answer"][0]
+            check(ans.get("res") == [want // 1000, want % 1000], "%s: 정답 행 오류 %r" % (type_id, problem_text(p)))
 
     if type_id == "m32d-improper":
         for p in problems:

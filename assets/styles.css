@@ -51,9 +51,10 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
-  flex: 1 1 auto; padding: 9px 8px; background: #e9eaec; color: #6b7078;
+  flex: 1 1 auto; padding: 10px 4px; background: #e9eaec; color: #6b7078;
   border: none; border-right: 1px solid #dbdde1;
-  font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  font-size: 11.5px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  letter-spacing: -.02em;
 }
 .tab.on { background: #24262b; color: #fff; }
 
@@ -124,7 +125,8 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 .meta-line { font-size: 12px; color: var(--ink-soft); margin: 0 0 8px; line-height: 1.5; }
 
 /* ---------- 종이(문제지) ---------- */
-.sheet-area { display: flex; flex-direction: column; gap: 14px; }
+.sheet-area { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 104px; }
+#recordsBox, .typelist { scroll-margin-top: 104px; }
 .paper {
   background: var(--paper);
   border: 1px solid var(--line);
@@ -210,20 +212,25 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 .vert .ans.shift { padding-right: .68em; }
 .vert .rule { grid-column: 1 / 3; border-top: 1.5px solid #2b2d33; width: 100%; margin: .18em 0; height: 0; }
 
-/* 나눗셈 세로셈 */
-.divv { display: inline-flex; align-items: flex-end; gap: 2px; margin: .15em 0; font-variant-numeric: tabular-nums; }
-.dv-d { font-weight: 600; padding-bottom: 1px; }
-.dv-bar { font-style: normal; padding-bottom: 1px; }
-.dv-body { display: flex; flex-direction: column; align-items: flex-start; }
-.dv-q { min-height: 1.15em; padding-left: .35em; color: var(--accent); font-weight: 700; }
-.dv-n { border-top: 1.5px solid #2b2d33; padding: 1px .2em 0 .35em; letter-spacing: .1em; font-weight: 600; }
+/* 나눗셈 세로셈: 나누는 수 ) 나누어지는 수, 몫은 위 칸 */
+.divv { display: inline-grid; grid-template-columns: auto auto; align-items: baseline;
+  margin: .15em 0 .1em .2em; font-variant-numeric: tabular-nums; }
+.dv-q { grid-row: 1; grid-column: 2; min-height: 1.15em; padding-left: .5em;
+  color: var(--accent); font-weight: 700; letter-spacing: .06em; }
+.dv-d { grid-row: 2; grid-column: 1; font-weight: 600; text-align: right; padding-right: .1em; }
+.dv-bar { font-style: normal; padding-left: .05em; }
+.dv-n { grid-row: 2; grid-column: 2; border-top: 1.4px solid #2b2d33; padding: 1px 0 0 .4em;
+  letter-spacing: .08em; font-weight: 600; }
 
 /* 시간·들이·무게 세로셈 */
 .tvert { display: inline-flex; flex-direction: column; align-items: stretch; margin: .15em 0;
   font-variant-numeric: tabular-nums; }
-.tv-row { display: grid; grid-template-columns: 1.4em 1.6em 1.6em 1.6em; align-items: baseline;
+.tv-row { display: grid; grid-template-columns: 1.3em 1.7em 1.7em 1.7em; align-items: baseline;
   font-style: normal; text-align: right; line-height: 1.3; }
-.tv-row b { font-weight: 600; }
+.tvert.tv2 .tv-row { grid-template-columns: 1.2em 1.5em 3.1em; }
+.tvert.tv2 .tv-head b:nth-child(2) { text-align: right; }
+.tv-ans b { min-height: 1.3em; display: inline-block; }
+.tv-row b { font-weight: 600; padding: 0 .14em; }
 .tv-head b { font-size: 9px; color: var(--ink-soft); font-weight: 700; text-align: right; }
 .tv-op { text-align: center !important; color: #2b2d33; }
 .tv-ans b { color: var(--accent); }

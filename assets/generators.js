@@ -260,7 +260,7 @@ var MathGen = (function () {
       var a = timeTriplet(rng, 5), b = timeTriplet(rng, 3);
       var ts = (a[0] + b[0]) * 3600 + (a[1] + b[1]) * 60 + (a[2] + b[2]);
       var res = [Math.floor(ts / 3600), Math.floor(ts % 3600 / 60), ts % 60];
-      var toks = vertical ? [TV(a, '+', b, res)]
+      var toks = vertical ? [TV(a, '+', b, null)]
         : [T(fmtTime(a) + ' + ' + fmtTime(b) + ' =')];
       var ans = vertical ? [TV(a, '+', b, res)] : [T(fmtTime(res))];
       return P(toks, ans, { a: a, b: b, res: res, op: '+' });
@@ -273,13 +273,14 @@ var MathGen = (function () {
       if (ta <= tb) { var tmp = a; a = b; b = tmp; var tt = ta; ta = tb; tb = tt; }
       var d = ta - tb;
       var res = [Math.floor(d / 3600), Math.floor(d % 3600 / 60), d % 60];
-      return P([TV(a, '-', b, res)], [TV(a, '-', b, res)], { a: a, b: b, res: res, op: '-' });
+      return P([TV(a, '-', b, null)], [TV(a, '-', b, res)], { a: a, b: b, res: res, op: '-' });
     };
   }
   function fmtTime(t) {
     var s = '';
     if (t[0]) s += t[0] + '시간 ';
-    if (t[1] || t[0]) s += t[1] + '분 ';
+    if (t[1]) s += t[1] + '분 ';
+    if (!t[0] && !t[1]) return t[2] + '초';
     s += t[2] + '초';
     return s;
   }
@@ -555,7 +556,7 @@ var MathGen = (function () {
       var res = op === '+' ? ta + tb : ta - tb;
       var rr = [Math.floor(res / 1000), res % 1000];
       var a = [aL, amL], b = [bL, bmL];
-      return P([TV(a, op, b, rr, 'volume')], [TV(a, op, b, rr, 'volume')],
+      return P([TV(a, op, b, null, 'volume')], [TV(a, op, b, rr, 'volume')],
         { a: a, b: b, res: rr, op: op, unit: 'volume', total: res });
     };
   }
@@ -567,7 +568,7 @@ var MathGen = (function () {
       var res = op === '+' ? ta + tb : ta - tb;
       var rr = [Math.floor(res / 1000), res % 1000];
       var a = [aK, aG], b = [bK, bG];
-      return P([TV(a, op, b, rr, 'weight')], [TV(a, op, b, rr, 'weight')],
+      return P([TV(a, op, b, null, 'weight')], [TV(a, op, b, rr, 'weight')],
         { a: a, b: b, res: rr, op: op, unit: 'weight', total: res });
     };
   }
