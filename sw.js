@@ -1,6 +1,6 @@
 /* 오프라인에서도 열리도록 핵심 파일을 저장해 두는 서비스 워커
    파일을 고쳐 올릴 때는 아래 CACHE 이름의 v1 숫자를 올려 주세요(v2, v3 …). */
-var CACHE = 'math-practice-v3';
+var CACHE = 'math-practice-v4';
 var ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ var ASSETS = [
   './assets/qr.js',
   './assets/generators.js',
   './assets/renderer.js',
+  './assets/records.js',
   './assets/app.js',
   './icons/icon-192.png',
   './icons/icon-512.png',

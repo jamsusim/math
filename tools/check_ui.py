@@ -63,16 +63,20 @@ def main():
         page.screenshot(path=os.path.join(OUT, "08-answer-overlay.png"))
         page.locator("#ovGrade").click()
         page.wait_for_timeout(200)
-        page.fill("#gradeInput", "17")
+        page.fill("#gfWrong", "3")
+        page.fill("#gfMin", "2")
+        page.fill("#gfSec", "15")
         page.screenshot(path=os.path.join(OUT, "09-grading.png"))
-        page.locator("#gradeSave").click()
+        page.locator("#gfSave").click()
         page.wait_for_timeout(400)
         page.locator("#ovClose").click()
         page.wait_for_timeout(300)
 
-        # 3) 기록 표시
+        # 3) 기록 표시 (맞은 17/20, 2분 15초로 저장되어야 한다)
+        saved = page.evaluate("() => JSON.parse(localStorage.getItem('mathPractice.records.v2')).items.slice(-1)[0]")
+        print("저장된 기록:", {k: saved[k] for k in ("total", "correct", "wrong", "timeSec", "date")})
         rec = page.eval_on_selector("#recordsBody", "e=>e.innerText")
-        print("기록:", rec.replace("\n", " | ")[:120])
+        print("기록:", rec.replace("\n", " | ")[:140])
         page.evaluate("document.getElementById('recordsBox').scrollIntoView()")
         page.wait_for_timeout(200)
         page.screenshot(path=os.path.join(OUT, "10-records.png"))
@@ -103,7 +107,7 @@ def main():
         page.reload(wait_until="networkidle")
         page.wait_for_timeout(500)
         rec2 = page.eval_on_selector("#recordsBody", "e=>e.innerText")
-        print("새로고침 후 기록 유지:", "OK" if "17" in rec2 else "FAIL", rec2.replace("\n", " | ")[:80])
+        print("새로고침 후 기록 유지:", "OK" if saved["correct"] == 17 and "15%" in rec2 else "FAIL", rec2.replace("\n", " | ")[:100])
 
         # 7) 잘못된 문제번호
         page.get_by_role("button", name="QR 정답확인").click()

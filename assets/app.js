@@ -4,6 +4,7 @@
 
   var LS_SET = 'mathPractice.settings.v1';
   var LS_REC = 'mathPractice.records.v1';
+  var LS_REC2 = 'mathPractice.records.v2';
   var LS_SOLVED = 'mathPractice.solved.v1';
 
   var state = {
@@ -52,6 +53,19 @@
     el.classList.add('on');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('on'); }, 2200);
+  }
+
+  /* ---------------- 기록 저장소 (v2 · v1 자동 변환) ---------------- */
+  function loadRecords() {
+    var raw2 = load(LS_REC2, null);
+    if (raw2 && raw2.items) return Records.migrate(raw2).items;
+    var old = load(LS_REC, []);
+    var data = Records.migrate(old);
+    if (old && old.length && data.items.length) save(LS_REC2, data);
+    return data.items;
+  }
+  function saveRecords(items) {
+    save(LS_REC2, { v: 2, items: items.slice(-500) });
   }
 
   /* ---------------- 메뉴 ---------------- */
@@ -304,7 +318,7 @@
     $('sheetArea').innerHTML = state.sheets.map(function (s) { return Render.paperHTML(s); }).join('');
     var first = state.sheets[0];
     $('sheetMeta').textContent = '문제번호 ' + first.sheetNo + ' · ' + first.title +
-      ' · ' + (first.kind === 'grid10' ? '10×10칸 2세트(200문항)' : first.problems.length + '문제') +
+      ' · ' + (first.kind === 'grid10' ? '10×10칸 2세트(200문항) · 한 판 2분 목표' : first.problems.length + '문제') +
       (state.pages > 1 ? ' · ' + state.pages + '장' : '');
     saveSettings();
   }
@@ -328,16 +342,28 @@
   }
 
   function printRecords() {
-    var recs = load(LS_REC, []);
-    if (!recs.length) { toast('아직 기록이 없어요'); return; }
-    var rows = recs.slice().reverse().map(function (r) {
-      return '<tr><td>' + r.date + '</td><td>' + Render.esc(r.title) + '</td><td>' + r.sheetNo +
-        '</td><td style="text-align:right">' + r.correct + ' / ' + r.total + '</td>' +
-        '<td style="text-align:right">' + Math.round(r.correct / r.total * 100) + '%</td></tr>';
+    var items = loadRecords();
+    if (!items.length) { toast('아직 기록이 없어요'); return; }
+    var rows = items.slice().reverse().map(function (r) {
+      var t = Records.metricSec(r);
+      return '<tr><td>' + r.date + '</td><td>' + Render.esc(Records.labelOf(r)) + '</td><td>' + Render.esc(r.sheetNo || '—') +
+        '</td><td style="text-align:right">' + (t === null ? '' : Records.fmtClock(t)) + '</td>' +
+        '<td style="text-align:right">' + r.correct + ' / ' + r.total + '</td>' +
+        '<td style="text-align:right">' + Records.pctText(r.errorRate) + '</td></tr>';
     }).join('');
+    var blank = '';
+    for (var i = 0; i < 6; i++) {
+      blank += '<tr class="blank"><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>';
+    }
+    var gs = Records.stats(Records.filter(items, { mode: 'grid' }));
+    var gridLine = gs.n ? ('10×10칸 ' + gs.n + '회 · 판당 평균 ' + (gs.avgSec === null ? '—' : Records.fmtClock(gs.avgSec)) +
+      ' · 최고 ' + (gs.bestSec === null ? '—' : Records.fmtClock(gs.bestSec)) + ' (목표 2:00) · 오답률 ' + Records.pctText(gs.errorRate)) : '';
     $('printRoot').innerHTML = '<div class="records-print"><h2>답지 체크 기록표</h2>' +
-      '<table><thead><tr><th>날짜</th><th>문제지</th><th>문제번호</th><th>정답/문항</th><th>정답률</th></tr></thead>' +
-      '<tbody>' + rows + '</tbody></table></div>';
+      (gridLine ? '<p class="rp-sub">' + Render.esc(gridLine) + '</p>' : '') +
+      '<table><colgroup><col style="width:13%"><col><col style="width:17%"><col style="width:12%"><col style="width:14%"><col style="width:11%"></colgroup>' +
+      '<thead><tr><th>날짜</th><th>문제지</th><th>문제번호</th><th>걸린 시간</th><th>맞은 개수</th><th>오답률</th></tr></thead>' +
+      '<tbody>' + rows + blank + '</tbody></table>' +
+      '<p class="rp-foot">빈 줄은 종이 문제지를 풀고 직접 적는 곳입니다. 앱의 <b>답지 보기 → 답지 체크</b>에 숫자를 넣으면 그래프가 그려집니다.</p></div>';
     window.print();
   }
 
@@ -353,7 +379,7 @@
     $('ovTitle').textContent = sheet.title + ' · 정답';
     $('ovBody').innerHTML = Render.paperHTML(sheet, { answers: true });
     var gradeBtn = $('ovGrade');
-    if (sheet.kind === 'list') {
+    if (sheet.kind === 'list' || sheet.kind === 'grid10') {
       gradeBtn.classList.remove('hidden');
       gradeBtn.onclick = function () { openGradeForm(sheet); };
     } else {
@@ -374,78 +400,415 @@
     }
   }
 
+  /* ---------------- 답지 체크 · 기록 ---------------- */
+  function addRecord(sheet, input) {
+    var items = loadRecords();
+    var m = MathGen.byId[sheet.menuId || sheet.typeId] || {};
+    var rec = Records.recordFromSheet(sheet, input, {
+      unit: m.unit || m.area || '', grade: m.grade || '', area: m.area || '',
+      seq: Date.now() % 1000000
+    });
+    items.push(rec);
+    saveRecords(items);
+    var solved = load(LS_SOLVED, {});
+    solved[sheet.menuId || sheet.typeId] = { date: rec.date };
+    save(LS_SOLVED, solved);
+    renderPanels();
+    renderRecords();
+    if ($('recOverlay').classList.contains('on')) renderRecView();
+    return rec;
+  }
+
   function openGradeForm(sheet) {
     var bar = $('overlay').querySelector('.ov-bar');
     var old = document.getElementById('gradeForm');
     if (old) old.remove();
-    var total = sheet.problems.length;
+    var isGrid = sheet.kind === 'grid10';
+    var maxSets = isGrid ? Math.max(1, Math.min(4, sheet.count || 2)) : 1;
+    var baseTotal = isGrid ? 100 * maxSets : sheet.problems.length;
+
     var div = document.createElement('div');
     div.id = 'gradeForm';
-    div.style.cssText = 'background:#fff;border-radius:10px;padding:10px;margin-bottom:10px;display:flex;gap:8px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.15)';
-    div.innerHTML = '<span style="font-size:13px;font-weight:700">맞은 개수</span>' +
-      '<input id="gradeInput" type="number" min="0" max="' + total + '" value="' + total + '" ' +
-      'style="width:80px;padding:8px;border:1px solid #9aa0a8;border-radius:8px;font-size:15px;text-align:right">' +
-      '<span style="font-size:13px">/ ' + total + '</span>' +
-      '<span style="flex:1"></span>' +
-      '<button type="button" id="gradeSave" style="background:#c62828;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700">저장</button>';
+    div.className = 'grade-form';
+
+    var setsOpts = '';
+    for (var s = 1; s <= maxSets; s++) {
+      setsOpts += '<option value="' + s + '"' + (s === 1 ? ' selected' : '') + '>' + s + '판</option>';
+    }
+
+    div.innerHTML =
+      '<div class="gf-head"><b>답지 체크</b><span id="gfTotal">' + (isGrid ? '총 100칸' : '총 ' + baseTotal + '문항') + '</span></div>' +
+      (isGrid ? '<div class="gf-row"><label for="gfSets">이번에 한 판</label><select id="gfSets">' + setsOpts + '</select>' +
+        '<span class="gf-hint">1판 = 100칸</span></div>' : '') +
+      '<div class="gf-row"><label for="gfWrong">틀린 개수</label>' +
+      '<input id="gfWrong" type="number" min="0" max="' + baseTotal + '" value="0" inputmode="numeric">' +
+      '<span class="gf-hint" id="gfRight">맞은 ' + baseTotal + '</span></div>' +
+      '<div class="gf-row"><label for="gfMin">걸린 시간</label>' +
+      '<input id="gfMin" type="number" min="0" max="180" placeholder="분" inputmode="numeric" aria-label="분">' +
+      '<span class="gf-unit">분</span>' +
+      '<input id="gfSec" type="number" min="0" max="59" placeholder="초" inputmode="numeric" aria-label="초">' +
+      '<span class="gf-unit">초</span></div>' +
+      '<p class="gf-note">' + (isGrid ? '한 판(100칸) 2분이 목표예요. 시간은 비워 두고 저장해도 됩니다.' : '시간은 비워 두고 저장해도 됩니다.') + '</p>' +
+      '<div class="gf-actions"><button type="button" id="gfSave">저장</button></div>';
+
     bar.parentNode.insertBefore(div, $('ovBody'));
-    $('gradeSave').addEventListener('click', function () {
-      var v = parseInt($('gradeInput').value, 10);
-      if (isNaN(v)) v = 0;
-      v = Math.max(0, Math.min(total, v));
-      saveRecord(sheet, v, total);
+
+    function curSets() {
+      var el = $('gfSets');
+      return el ? (parseInt(el.value, 10) || 1) : 1;
+    }
+    function curTotal() { return isGrid ? 100 * curSets() : baseTotal; }
+    function refresh() {
+      var t = curTotal();
+      var w = parseInt($('gfWrong').value, 10);
+      if (isNaN(w)) w = 0;
+      w = Math.max(0, Math.min(t, w));
+      $('gfWrong').max = String(t);
+      $('gfTotal').textContent = isGrid ? '총 ' + t + '칸' : '총 ' + t + '문항';
+      $('gfRight').textContent = '맞은 ' + (t - w) + ' · 오답 ' + Records.pctText(Records.errorRate(t - w, t));
+    }
+    $('gfWrong').addEventListener('input', refresh);
+    if ($('gfSets')) $('gfSets').addEventListener('change', refresh);
+    refresh();
+
+    $('gfSave').addEventListener('click', function () {
+      var total = curTotal();
+      var wrong = parseInt($('gfWrong').value, 10);
+      if (isNaN(wrong)) wrong = 0;
+      var min = parseInt($('gfMin').value, 10);
+      var sec = parseInt($('gfSec').value, 10);
+      var rec = addRecord(sheet, {
+        total: total, wrong: wrong, sets: curSets(),
+        min: isNaN(min) ? null : min, sec: isNaN(sec) ? null : sec
+      });
       div.remove();
-      toast('기록했습니다 · ' + v + ' / ' + total);
-      renderRecords();
+      var t = Records.metricSec(rec);
+      toast('기록했어요 · ' + rec.correct + '/' + rec.total +
+        (t === null ? '' : ' · ' + (isGrid ? '판당 ' : '') + Records.fmtClock(t)) +
+        ' · 오답 ' + Records.pctText(rec.errorRate));
     });
   }
 
-  function saveRecord(sheet, correct, total) {
-    var recs = load(LS_REC, []);
-    recs.push({
-      date: new Date().toISOString().slice(0, 10),
-      title: sheet.title + ' · ' + sheet.subtitle,
-      typeId: sheet.typeId,
-      sheetNo: sheet.sheetNo,
-      correct: correct,
-      total: total
-    });
-    if (recs.length > 200) recs = recs.slice(-200);
-    save(LS_REC, recs);
-    var solved = load(LS_SOLVED, {});
-    solved[sheet.menuId || sheet.typeId] = { date: new Date().toISOString().slice(0, 10) };
-    save(LS_SOLVED, solved);
-    renderPanels();
+  /* ---------------- 기록 상자 (화면 아래) ---------------- */
+  function rateClass(v) { return v >= 30 ? 'bad' : (v >= 10 ? 'mid' : 'good'); }
+  function kpiCard(label, value, sub) {
+    return '<div class="rec-kpi"><span>' + Render.esc(label) + '</span><b>' + value + '</b><i>' + Render.esc(sub) + '</i></div>';
   }
+  function shortestDate(iso) { return String(iso || '').slice(5).replace('-', '/'); }
 
   function renderRecords() {
-    var recs = load(LS_REC, []);
+    var items = loadRecords();
     var box = $('recordsBody');
-    if (!recs.length) {
-      box.innerHTML = '<div class="empty">아직 기록이 없어요. 문제지의 <b>답지 보기</b>에서 <b>답지 체크</b>를 누르면 여기에 쌓입니다.</div>';
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">아직 기록이 없어요. 문제지의 <b>답지 보기 → 답지 체크</b>에 <b>걸린 시간</b>과 <b>틀린 개수</b>를 넣으면 날짜별 그래프가 그려집니다.</div>' +
+        '<div class="rec-actions"><button type="button" id="recOpenBtn">기록·그래프 열기</button>' +
+        '<button type="button" id="recPrintBtn">기록표 인쇄</button></div>';
       return;
     }
-    var rows = recs.slice().reverse().slice(0, 30).map(function (r, idx) {
-      var rate = Math.round(r.correct / r.total * 100);
-      var cls = rate >= 90 ? 'good' : (rate >= 70 ? 'mid' : 'bad');
-      return '<tr>' +
-        '<td>' + r.date.slice(5).replace('-', '/') + '</td>' +
-        '<td class="title">' + Render.esc(r.title) + '</td>' +
-        '<td class="num">' + r.correct + '/' + r.total + '</td>' +
-        '<td class="num"><span class="rate ' + cls + '">' + rate + '%</span></td>' +
-        '<td><button type="button" data-rec="' + (recs.length - 1 - idx) + '">결과보기</button></td>' +
-        '</tr>';
-    }).join('');
-    box.innerHTML = '<table><colgroup><col style="width:52px"><col><col style="width:58px">' +
-      '<col style="width:50px"><col style="width:64px"></colgroup>' +
-      '<thead><tr><th>날짜</th><th>문제지</th><th>정답</th><th>정답률</th><th></th></tr></thead>' +
-      '<tbody>' + rows + '</tbody></table>';
-    Array.prototype.forEach.call(box.querySelectorAll('button[data-rec]'), function (b) {
-      b.addEventListener('click', function () {
-        var r = recs[parseInt(b.getAttribute('data-rec'), 10)];
-        openAnswer(r.typeId, r.sheetNo, r.total);
+    var grid = Records.filter(items, { mode: 'grid' });
+    var calc = Records.filter(items, { mode: 'calc' });
+    var gs = Records.stats(grid), cs = Records.stats(calc);
+
+    var h = '<div class="rec-sum">';
+    if (gs.n) {
+      var latest = null;
+      grid.slice().reverse().some(function (r) {
+        var t = Records.metricSec(r);
+        if (t !== null) { latest = t; return true; }
+        return false;
       });
+      var note = latest === null ? '목표 2:00' : (latest <= Records.TARGET_SEC
+        ? '목표까지 ' + Records.fmtDur(Records.TARGET_SEC - latest) + ' 남음'
+        : '목표보다 ' + Records.fmtDur(latest - Records.TARGET_SEC) + ' 느림');
+      h += kpiCard('10×10칸 최근 판당', latest === null ? '—' : Records.fmtClock(latest), note);
+    }
+    if (cs.n) {
+      var lastCalc = calc[calc.length - 1];
+      h += kpiCard('연산·진단 최근 오답률', Records.pctText(lastCalc.errorRate),
+        shortestDate(lastCalc.date) + ' · ' + cs.n + '회 기록');
+    }
+    h += '</div>';
+
+    var recent = items.slice(-6).reverse().map(function (r) {
+      var t = Records.metricSec(r);
+      return '<tr><td>' + shortestDate(r.date) + '</td>' +
+        '<td class="title">' + Render.esc(Records.labelOf(r)) + '</td>' +
+        '<td class="num">' + (t === null ? '—' : Records.fmtClock(t)) + (Records.isGrid(r) && t !== null ? '<i class="u">판당</i>' : '') + '</td>' +
+        '<td class="num"><span class="rate ' + rateClass(r.errorRate) + '">' + Records.pctText(r.errorRate) + '</span></td>' +
+        '<td>' + (r.sheetNo ? '<button type="button" data-rec-answer="' + Render.esc(r.typeId) + '|' + Render.esc(r.sheetNo) + '|' + r.total + '">정답</button>' : '') + '</td></tr>';
+    }).join('');
+
+    h += '<table><colgroup><col style="width:56px"><col><col style="width:54px"><col style="width:46px"><col style="width:42px"></colgroup>' +
+      '<thead><tr><th>날짜</th><th>문제지</th><th>시간</th><th>오답</th><th></th></tr></thead><tbody>' + recent + '</tbody></table>' +
+      '<div class="rec-actions"><button type="button" id="recOpenBtn" class="primary">그래프로 보기</button>' +
+      '<button type="button" id="recPrintBtn">기록표 인쇄</button></div>';
+    box.innerHTML = h;
+  }
+
+  /* ---------------- 기록 · 그래프 화면 ---------------- */
+  var recView = { open: false, tab: 'grid', op: 'all', typeId: 'all', addOpen: false };
+
+  function openRecords(tab) {
+    if (tab === 'grid' || tab === 'calc') recView.tab = tab;
+    else if (recView.tab !== 'grid' && recView.tab !== 'calc') recView.tab = 'grid';
+    recView.open = true;
+    renderRecView();
+    $('recOverlay').classList.add('on');
+    document.body.style.overflow = 'hidden';
+    $('recOverlay').scrollTop = 0;
+  }
+  function closeRecords() {
+    recView.open = false;
+    $('recOverlay').classList.remove('on');
+    if (!$('overlay').classList.contains('on')) document.body.style.overflow = '';
+  }
+
+  function renderRecView() {
+    var items = loadRecords();
+    var seg = '<div class="seg">' +
+      '<button type="button" data-seg="grid" class="' + (recView.tab === 'grid' ? 'on' : '') + '">10×10칸 2분</button>' +
+      '<button type="button" data-seg="calc" class="' + (recView.tab === 'calc' ? 'on' : '') + '">연산·진단</button></div>';
+    $('recBody').innerHTML = seg + (recView.tab === 'grid' ? gridTabHTML(items) : calcTabHTML(items));
+  }
+
+  function gridTabHTML(items) {
+    var all = Records.filter(items, { mode: 'grid' });
+    var list = Records.filter(all, { op: recView.op });
+    var st = Records.stats(list);
+    var series = Records.daySeries(list, { limit: 24 });
+
+    var chips = '';
+    [['all', '전체'], ['+', '덧셈'], ['-', '뺄셈'], ['×', '곱셈']].forEach(function (c) {
+      chips += '<button type="button" class="chip' + (recView.op === c[0] ? ' on' : '') + '" data-op="' +
+        Render.esc(c[0]) + '">' + c[1] + '</button>';
     });
+
+    var h = '<div class="rec-card"><div class="chips">' + chips + '</div>';
+    if (!list.length) {
+      h += '<div class="rec-empty">' + (all.length
+        ? '이 유형의 기록은 아직 없어요.'
+        : '10×10칸 기록이 아직 없어요.<br>문제지에서 <b>답지 보기 → 답지 체크</b>에 시간과 틀린 칸을 넣어 보세요.') + '</div>';
+    } else {
+      var latest = null;
+      list.slice().reverse().some(function (r) {
+        var t = Records.metricSec(r);
+        if (t !== null) { latest = t; return true; }
+        return false;
+      });
+      var goal = latest === null ? '목표 2:00' : (latest <= Records.TARGET_SEC
+        ? '목표보다 ' + Records.fmtDur(Records.TARGET_SEC - latest) + ' 남음'
+        : '목표보다 ' + Records.fmtDur(latest - Records.TARGET_SEC) + ' 느림');
+      h += '<div class="rec-sum">' +
+        kpiCard('최근 판당', latest === null ? '—' : Records.fmtClock(latest), goal) +
+        kpiCard('최고 기록', st.bestSec === null ? '—' : Records.fmtClock(st.bestSec), '목표 2:00') +
+        kpiCard('오답률', Records.pctText(st.errorRate), st.n + '회 · ' + st.total + '칸') +
+        '</div>';
+      h += '<h4 class="rec-h">판당 걸린 시간 <em>점선 = 2분 목표</em></h4>';
+      h += Records.svgChart({
+        points: series.map(function (d) { return { label: d.label, value: d.timeSec }; }),
+        target: Records.TARGET_SEC, kind: 'time',
+        aria: '10×10칸 판당 걸린 시간 그래프'
+      }) || '<div class="rec-empty">시간을 넣은 기록이 아직 없어요.</div>';
+      h += '<h4 class="rec-h">오답률 <em>날짜별</em></h4>';
+      h += Records.svgChart({
+        points: series.map(function (d) { return { label: d.label, value: d.errorRate }; }),
+        kind: 'rate', aria: '10×10칸 오답률 그래프'
+      }) || '';
+    }
+    h += '</div>';
+
+    if (list.length) {
+      var rows = list.slice().reverse().slice(0, 20).map(function (r) {
+        var t = Records.metricSec(r);
+        return '<tr><td>' + shortestDate(r.date) + '</td>' +
+          '<td>' + Render.esc(Records.opLabel(r.op)) + ' ' + r.sets + '판</td>' +
+          '<td class="num">' + (t === null ? '—' : Records.fmtClock(t)) + '</td>' +
+          '<td class="num">' + r.wrong + '칸</td>' +
+          '<td class="num"><span class="rate ' + rateClass(r.errorRate) + '">' + Records.pctText(r.errorRate) + '</span></td>' +
+          '<td><button type="button" class="x" data-del="' + Render.esc(r.id) + '" aria-label="이 기록 지우기">✕</button></td></tr>';
+      }).join('');
+      h += '<div class="rec-card"><h4 class="rec-h">기록 <em>최근 20</em></h4>' +
+        '<table class="rec-table"><colgroup><col style="width:56px"><col style="width:62px"><col style="width:50px"><col style="width:40px"><col style="width:46px"><col style="width:26px"></colgroup>' +
+        '<thead><tr><th>날짜</th><th>종류</th><th>판당</th><th>틀림</th><th>오답</th><th></th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></div>';
+    }
+
+    var gridTypes = menuOf('area', function (m) { return m.kind === 'grid10'; });
+    var opts = gridTypes.map(function (m) {
+      return '<option value="' + Render.esc(m.id) + '">' + Render.esc(m.subtitle || m.label) + '</option>';
+    }).join('');
+    h += '<div class="rec-card"><button type="button" class="rec-add-toggle" id="recAddToggle">' +
+      (recView.addOpen ? '닫기' : '＋ 종이 문제지 기록 직접 추가') + '</button>';
+    if (recView.addOpen) {
+      h += '<div class="rec-form">' +
+        '<div class="gf-row"><label for="recAddType">유형</label><select id="recAddType">' + opts + '</select></div>' +
+        '<div class="gf-row"><label for="recAddDate">날짜</label><input id="recAddDate" type="date" value="' + Records.isoDate(new Date()) + '"></div>' +
+        '<div class="gf-row"><label for="recAddSets">판 수</label><select id="recAddSets"><option value="1">1판(100칸)</option><option value="2">2판(200칸)</option></select></div>' +
+        '<div class="gf-row"><label for="recAddWrong">틀린 칸</label><input id="recAddWrong" type="number" min="0" value="0" inputmode="numeric"></div>' +
+        '<div class="gf-row"><label for="recAddMin">시간</label><input id="recAddMin" type="number" min="0" max="180" inputmode="numeric" aria-label="분">' +
+        '<span class="gf-unit">분</span><input id="recAddSec" type="number" min="0" max="59" inputmode="numeric" aria-label="초">' +
+        '<span class="gf-unit">초</span></div>' +
+        '<button type="button" class="rec-save" id="recAddSave">저장</button></div>';
+    }
+    h += '</div>';
+    return h;
+  }
+
+  function calcTabHTML(items) {
+    var all = Records.filter(items, { mode: 'calc' });
+    var h = '<div class="rec-card">';
+    if (!all.length) {
+      h += '<div class="rec-empty">연산·진단 기록이 아직 없어요.<br>문제지에서 <b>답지 보기 → 답지 체크</b>를 누르면 날짜별로 쌓입니다.</div></div>';
+      return h;
+    }
+    var units = Records.unitStats(all);
+    var known = units.some(function (u) { return u.typeId === recView.typeId; });
+    if (recView.typeId !== 'all' && !known) recView.typeId = 'all';
+    var list = Records.filter(all, { typeId: recView.typeId });
+    var st = Records.stats(list);
+    var series = Records.daySeries(list, { limit: 20 });
+
+    var groups = {}, order = [];
+    units.forEach(function (u) {
+      var key = u.grade || '기타';
+      if (!groups[key]) { groups[key] = []; order.push(key); }
+      groups[key].push(u);
+    });
+    order.sort();
+    var sel = '<select id="recTypeSel" aria-label="단원 고르기"><option value="all"' +
+      (recView.typeId === 'all' ? ' selected' : '') + '>전체 (날짜별 평균)</option>';
+    order.forEach(function (k) {
+      sel += '<optgroup label="' + Render.esc(SEM_LABEL[k] || gradeLabel(k) || k) + '">';
+      groups[k].forEach(function (u) {
+        sel += '<option value="' + Render.esc(u.typeId) + '"' + (recView.typeId === u.typeId ? ' selected' : '') + '>' +
+          Render.esc(u.label) + ' (' + u.count + '회)</option>';
+      });
+      sel += '</optgroup>';
+    });
+    sel += '</select>';
+
+    h += sel;
+    h += '<div class="rec-sum">' +
+      kpiCard('최근 오답률', Records.pctText(st.errorRate), st.n + '회 · ' + st.total + '문항') +
+      kpiCard('기록한 유형', units.length + '개', '전체 ' + all.length + '회') +
+      '</div>';
+    h += '<h4 class="rec-h">오답률 추이 <em>' + (recView.typeId === 'all' ? '전체 날짜별 평균' : '선택한 단원') + '</em></h4>';
+    h += Records.svgChart({
+      points: series.map(function (d) { return { label: d.label, value: d.errorRate }; }),
+      kind: 'rate', aria: '오답률 추이 그래프'
+    });
+    if (series.some(function (d) { return d.timeSec !== null; })) {
+      h += '<h4 class="rec-h">걸린 시간 <em>날짜별</em></h4>';
+      h += Records.svgChart({
+        points: series.map(function (d) { return { label: d.label, value: d.timeSec }; }),
+        kind: 'time', aria: '걸린 시간 그래프'
+      });
+    }
+    h += '</div>';
+
+    var weak = Records.weakUnits(all, 5);
+    h += '<div class="rec-card"><h4 class="rec-h">약한 단원 <em>오답률 높은 순</em></h4>';
+    if (!weak.length) {
+      h += '<div class="rec-empty">아직 눈에 띄게 약한 단원이 없어요. (10문항 이상 푼 단원에서 찾습니다)</div>';
+    } else {
+      weak.forEach(function (u) {
+        h += '<div class="weak-row"><div class="weak-main"><b>' + Render.esc(u.label) + '</b>' +
+          '<span>' + Render.esc(u.unit || u.title || '') + ' · ' + u.count + '회 · 최근 ' + shortestDate(u.lastDate) + '</span></div>' +
+          '<span class="rate ' + rateClass(u.errorRate) + '">' + Records.pctText(u.errorRate) + '</span>' +
+          '<button type="button" data-repick="' + Render.esc(u.typeId) + '">다시 뽑기</button></div>';
+      });
+    }
+    h += '</div>';
+
+    var rows = list.slice().reverse().slice(0, 20).map(function (r) {
+      var t = Records.metricSec(r);
+      return '<tr><td>' + shortestDate(r.date) + '</td>' +
+        '<td class="title">' + Render.esc(Records.labelOf(r)) + '</td>' +
+        '<td class="num">' + (t === null ? '—' : Records.fmtClock(t)) + '</td>' +
+        '<td class="num">' + r.correct + '/' + r.total + '</td>' +
+        '<td class="num"><span class="rate ' + rateClass(r.errorRate) + '">' + Records.pctText(r.errorRate) + '</span></td>' +
+        '<td><button type="button" class="x" data-del="' + Render.esc(r.id) + '" aria-label="이 기록 지우기">✕</button></td></tr>';
+    }).join('');
+    h += '<div class="rec-card"><h4 class="rec-h">기록 <em>최근 20</em></h4>' +
+      '<table class="rec-table"><colgroup><col style="width:56px"><col><col style="width:46px"><col style="width:44px"><col style="width:44px"><col style="width:26px"></colgroup>' +
+      '<thead><tr><th>날짜</th><th>문제지</th><th>시간</th><th>정답</th><th>오답</th><th></th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>';
+    return h;
+  }
+
+  function deleteRecord(id) {
+    var items = loadRecords();
+    var idx = -1;
+    for (var i = 0; i < items.length; i++) if (items[i].id === id) { idx = i; break; }
+    if (idx < 0) return;
+    var r = items[idx];
+    if (!window.confirm(r.date + ' · ' + Records.labelOf(r) + ' 기록을 지울까요?')) return;
+    items.splice(idx, 1);
+    saveRecords(items);
+    renderRecView();
+    renderRecords();
+    toast('기록을 지웠어요');
+  }
+
+  function saveManualRecord() {
+    var sel = $('recAddType');
+    var def = sel ? MathGen.byId[sel.value] : null;
+    if (!def) return;
+    var sets = parseInt($('recAddSets').value, 10) || 1;
+    var wrong = parseInt($('recAddWrong').value, 10);
+    if (isNaN(wrong)) wrong = 0;
+    var min = parseInt($('recAddMin').value, 10);
+    var sec = parseInt($('recAddSec').value, 10);
+    addRecord({
+      typeId: def.genId || def.id, menuId: def.id, kind: 'grid10',
+      title: def.title, subtitle: def.subtitle || def.label, count: sets
+    }, {
+      total: 100 * sets, wrong: wrong, sets: sets,
+      date: $('recAddDate').value || Records.isoDate(new Date()),
+      min: isNaN(min) ? null : min, sec: isNaN(sec) ? null : sec
+    });
+    recView.addOpen = false;
+    renderRecView();
+    toast('기록을 추가했어요');
+  }
+
+  function openTypeFromRecords(menuId) {
+    var m = MathGen.byId[menuId];
+    if (!m) { toast('그 유형을 찾을 수 없어요'); return; }
+    closeRecords();
+    if (m.tab === 'grade') {
+      state.gradeGrade = m.grade;
+      state.gradeSelected = String(m.grade || '').split('-')[0] || state.gradeSelected;
+      state.gradeUnit = m.unit;
+    } else if (m.tab === 'area') {
+      state.areaName = m.area;
+    } else if (m.tab === 'diag') {
+      state.diagGrade = m.grade;
+    }
+    setTab(m.tab);
+    selectType(m.id);
+  }
+
+  function onRecBodyClick(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var seg = t.closest('[data-seg]');
+    if (seg) { recView.tab = seg.getAttribute('data-seg'); renderRecView(); return; }
+    var op = t.closest('[data-op]');
+    if (op) { recView.op = op.getAttribute('data-op'); renderRecView(); return; }
+    var del = t.closest('[data-del]');
+    if (del) { deleteRecord(del.getAttribute('data-del')); return; }
+    var rep = t.closest('[data-repick]');
+    if (rep) { openTypeFromRecords(rep.getAttribute('data-repick')); return; }
+    if (t.closest('#recAddToggle')) { recView.addOpen = !recView.addOpen; renderRecView(); return; }
+    if (t.closest('#recAddSave')) { saveManualRecord(); return; }
+  }
+
+  function onRecBodyChange(e) {
+    if (e.target && e.target.id === 'recTypeSel') {
+      recView.typeId = e.target.value;
+      renderRecView();
+    }
   }
 
   /* ---------------- 설정 저장/복원 ---------------- */
@@ -582,9 +945,24 @@
     $('dockNew').onclick = newSheet;
     $('btnNew').onclick = newSheet;
     $('dockRecords').onclick = printRecords;
-    $('btnRecords').onclick = function () {
-      $('recordsBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
+    $('btnRecords').onclick = function () { openRecords(); };
+    $('recClose').onclick = closeRecords;
+    $('recPrint').onclick = printRecords;
+    $('recOverlay').addEventListener('click', function (e) {
+      if (e.target === $('recOverlay')) closeRecords();
+    });
+    $('recBody').addEventListener('click', onRecBodyClick);
+    $('recBody').addEventListener('change', onRecBodyChange);
+    $('recordsBody').addEventListener('click', function (e) {
+      if (!e.target.closest) return;
+      if (e.target.closest('#recOpenBtn')) { openRecords(); return; }
+      if (e.target.closest('#recPrintBtn')) { printRecords(); return; }
+      var a = e.target.closest('[data-rec-answer]');
+      if (a) {
+        var p = a.getAttribute('data-rec-answer').split('|');
+        openAnswer(p[0], p[1], parseInt(p[2], 10) || 10);
+      }
+    });
     $('btnAnswer').onclick = function () {
       if (!state.sheets.length) return;
       var s = state.sheets[0];

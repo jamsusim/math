@@ -34,11 +34,12 @@ def check(cond, msg):
 
 def load_ctx():
     ctx = quickjs.Context()
-    for name in ("qr.js", "generators.js", "renderer.js"):
+    for name in ("qr.js", "generators.js", "renderer.js", "records.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
         src = src.replace("if (typeof module !== 'undefined') module.exports = QR;", "")
         src = src.replace("if (typeof module !== 'undefined') module.exports = MathGen;", "")
         src = src.replace("if (typeof module !== 'undefined') module.exports = Render;", "")
+        src = src.replace("if (typeof module !== 'undefined') module.exports = Records;", "")
         ctx.eval(src)
     return ctx
 
@@ -719,6 +720,205 @@ def test_render(ctx):
         check(html_a.count('class="pans') >= fixed - 2, "%s: 진단테스트 정답이 그려지지 않음" % tid)
 
 
+# ---------------------------------------------------------------- 기록 · 오답률 · 그래프
+def _j(ctx, expr):
+    return json.loads(ctx.eval("JSON.stringify(" + expr + ")"))
+
+
+def _grid_sheet():
+    return {"typeId": "g10-add", "menuId": "g10-add", "kind": "grid10", "count": 2,
+            "title": "초1~2 보충학습", "subtitle": "1) 10×10칸 (한 자리 수의 덧셈)",
+            "problems": [{}, {}]}
+
+
+def _list_sheet(n=10):
+    return {"typeId": "m31a-add-carry1-h", "menuId": "m31a-add-carry1-h", "kind": "list",
+            "count": n, "title": "초3-1 1. 덧셈과 뺄셈",
+            "subtitle": "세자리 수 + 세자리 수 (받아올림 1회) · 가로셈",
+            "problems": [{} for _ in range(n)]}
+
+
+def _migrate(ctx, raw):
+    return _j(ctx, "Records.migrate(%s)" % json.dumps(raw, ensure_ascii=False))
+
+
+def test_records(ctx):
+    # ---------- 시간 ----------
+    check(_j(ctx, "Records.toSec(2,5)") == 125, "toSec(2,5) 가 125가 아님")
+    check(_j(ctx, "Records.toSec('', '')") == 0, "toSec 빈 값이 0이 아님")
+    check(_j(ctx, "Records.toSec('2', '75')") == 195, "toSec 문자열 처리 오류")
+    check(_j(ctx, "Records.fmtClock(125)") == "2:05", "fmtClock(125) 오류")
+    check(_j(ctx, "Records.fmtClock(59)") == "0:59", "fmtClock(59) 오류")
+    check(_j(ctx, "Records.fmtClock(600)") == "10:00", "fmtClock(600) 오류")
+    check(_j(ctx, "Records.fmtDur(125)") == "2분 5초", "fmtDur(125) 오류")
+    check(_j(ctx, "Records.fmtDur(120)") == "2분", "fmtDur(120) 오류")
+    check(_j(ctx, "Records.fmtDur(45)") == "45초", "fmtDur(45) 오류")
+    check(_j(ctx, "Records.parseTime('2:05')") == 125, "parseTime 2:05 오류")
+    check(_j(ctx, "Records.parseTime('1분 45초')") == 105, "parseTime 한글 오류")
+    check(_j(ctx, "Records.parseTime('3분')") == 180, "parseTime 분만 오류")
+    check(_j(ctx, "Records.parseTime('95')") == 95, "parseTime 초만 오류")
+    check(_j(ctx, "Records.parseTime('')") is None, "parseTime 빈 값")
+
+    # ---------- 오답률 ----------
+    check(abs(_j(ctx, "Records.errorRate(18,20)") - 10) < 1e-9, "errorRate(18,20) 오류")
+    check(abs(_j(ctx, "Records.errorRate(199,200)") - 0.5) < 1e-9, "errorRate 소수점 오류")
+    check(abs(_j(ctx, "Records.errorRate(20,20)")) < 1e-9, "errorRate 만점 오류")
+    check(abs(_j(ctx, "Records.errorRate(0,20)") - 100) < 1e-9, "errorRate 전부 오답 오류")
+    check(abs(_j(ctx, "Records.errorRate(0,0)")) < 1e-9, "errorRate 0문항 오류")
+    check(_j(ctx, "Records.pctText(0.5)") == "0.5%", "pctText 오류")
+    check(_j(ctx, "Records.pctText(12)") == "12%", "pctText 정수 오류")
+
+    # ---------- normalize ----------
+    g = _j(ctx, "Records.normalize({typeId:'g10-mul', total:200, correct:196, timeSec:210, sets:2})")
+    check(g["kind"] == "grid10", "10×10 기록 종류 판별 오류")
+    check(g["op"] == "×", "10×10 곱셈 op 오류")
+    check(g["wrong"] == 4, "틀린 개수 계산 오류")
+    check(g["perSetSec"] == 105, "판당 시간 계산 오류 (%s)" % g["perSetSec"])
+    check(g["targetSec"] == 120, "10×10 목표가 120초가 아님")
+    check(abs(g["errorRate"] - 2.0) < 1e-9, "10×10 오답률 오류")
+    check(g["sets"] == 2, "판 수 오류")
+    g2 = _j(ctx, "Records.normalize({typeId:'g10-sub20', total:100, wrong:2})")
+    check(g2["op"] == "-" and g2["correct"] == 98, "틀린 개수로 맞은 개수 계산 오류")
+    list_rec = _j(ctx, "Records.normalize({typeId:'m32a-mul-2x2-v', total:20, correct:17})")
+    check(list_rec["kind"] == "list", "일반 연산 종류 판별 오류")
+    check(list_rec["wrong"] == 3, "일반 연산 틀린 개수 오류")
+    check(list_rec["timeSec"] is None and list_rec["perSetSec"] is None, "시간 없음이 null 이 아님")
+    check(list_rec["targetSec"] is None, "일반 연산에 목표선이 붙음")
+
+    # ---------- v1 → v2 변환 ----------
+    v1 = [
+        {"date": "2026-11-20", "title": "초3-2 1. 곱셈 · 6) 몇십몇 × 몇십몇 · 세로셈",
+         "typeId": "m32a-mul-2x2-v", "sheetNo": "261120-00001", "correct": 18, "total": 20},
+        {"date": "2026-11-20", "title": "초3-2 1. 곱셈 · 6) 몇십몇 × 몇십몇 · 세로셈",
+         "typeId": "m32a-mul-2x2-v", "sheetNo": "261120-00001", "correct": 18, "total": 20},
+    ]
+    mig = _migrate(ctx, v1)
+    check(mig["v"] == 2, "migrate 결과 버전이 2가 아님")
+    check(len(mig["items"]) == 2, "migrate 건수 오류")
+    it = mig["items"][0]
+    check(it["wrong"] == 2 and it["timeSec"] is None, "v1 기록 변환 값 오류")
+    check(it["kind"] == "list", "v1 기록 종류 오류")
+    check(it["sheetNo"] == "261120-00001", "기록에 문제번호가 사라짐")
+    check(it["menuId"] == "m32a-mul-2x2-v", "v1 기록 menuId 오류")
+    check(mig["items"][0]["id"] != mig["items"][1]["id"], "기록 id 가 중복됨")
+    check(_migrate(ctx, None)["items"] == [], "migrate(null) 오류")
+    check(_migrate(ctx, {})["items"] == [], "migrate({}) 오류")
+    check(len(_migrate(ctx, {"v": 2, "items": v1})["items"]) == 2, "v2 다시 읽기 실패")
+
+    # ---------- 문제지 → 기록 ----------
+    rec = _j(ctx, "Records.recordFromSheet(%s,{min:3,sec:30,wrong:3,sets:2},{date:'2026-12-02',seq:1})" %
+             json.dumps(_grid_sheet(), ensure_ascii=False))
+    check(rec["total"] == 200 and rec["correct"] == 197, "10×10 기록 문항수 오류")
+    check(rec["timeSec"] == 210, "10×10 기록 시간 오류")
+    check(rec["perSetSec"] == 105, "10×10 기록 판당 오류")
+    check(rec["targetSec"] == 120 and rec["sets"] == 2, "10×10 기록 목표/판수 오류")
+    check(rec["date"] == "2026-12-02", "기록 날짜 오류")
+    rec2 = _j(ctx, "Records.recordFromSheet(%s,{min:2,sec:0,wrong:1},{date:'2026-12-01',seq:2})" %
+              json.dumps(_list_sheet(10), ensure_ascii=False))
+    check(rec2["total"] == 10 and rec2["timeSec"] == 120, "일반 연산 기록 오류")
+    check(rec2["perSetSec"] is None and rec2["targetSec"] is None, "일반 연산에 판당/목표가 붙음")
+    rec3 = _j(ctx, "Records.recordFromSheet(%s,{wrong:0},{date:'2026-12-01',seq:3})" %
+              json.dumps(_list_sheet(10), ensure_ascii=False))
+    check(rec3["timeSec"] is None, "시간을 비웠는데 값이 들어감")
+    rec4 = _j(ctx, "Records.recordFromSheet(%s,{min:0,sec:0,wrong:0,sets:1},{date:'2026-12-01',seq:4})" %
+              json.dumps(_grid_sheet(), ensure_ascii=False))
+    check(rec4["total"] == 100 and rec4["perSetSec"] is None, "1판·시간없음 처리 오류")
+
+    # ---------- 날짜별 묶기 ----------
+    raw = [
+        {"date": "2026-12-01", "typeId": "m31a-add-carry1-h", "title": "초3-1", "subtitle": "받아올림 1회",
+         "total": 20, "correct": 10, "timeSec": 100},
+        {"date": "2026-12-01", "typeId": "m31a-add-carry1-h", "title": "초3-1", "subtitle": "받아올림 1회",
+         "total": 20, "correct": 18, "timeSec": 140},
+        {"date": "2026-12-02", "typeId": "m31a-add-carry1-h", "title": "초3-1", "subtitle": "받아올림 1회",
+         "total": 20, "correct": 20, "timeSec": 90},
+        {"date": "2026-12-02", "typeId": "g10-add", "kind": "grid10", "sets": 2, "total": 200,
+         "correct": 198, "timeSec": 220},
+    ]
+    items = _migrate(ctx, raw)["items"]
+    calc = _j(ctx, "Records.filter(%s,{mode:'calc'})" % json.dumps(items, ensure_ascii=False))
+    grid = _j(ctx, "Records.filter(%s,{mode:'grid'})" % json.dumps(items, ensure_ascii=False))
+    check(len(calc) == 3 and len(grid) == 1, "종류별 나누기 오류 (%d/%d)" % (len(calc), len(grid)))
+    series = _j(ctx, "Records.daySeries(%s,{})" % json.dumps(calc, ensure_ascii=False))
+    check([p["date"] for p in series] == ["2026-12-01", "2026-12-02"], "날짜 오름차순 오류")
+    check(series[0]["timeSec"] == 120, "같은 날 시간 평균 오류 (%s)" % series[0]["timeSec"])
+    check(abs(series[0]["errorRate"] - 30) < 1e-9, "같은 날 오답률 가중 오류 (%s)" % series[0]["errorRate"])
+    check(series[0]["count"] == 2 and series[0]["label"] == "12/1", "날짜 라벨/건수 오류")
+    check(series[1]["timeSec"] == 90 and abs(series[1]["errorRate"]) < 1e-9, "둘째 날 값 오류")
+    gs = _j(ctx, "Records.daySeries(%s,{limit:1})" % json.dumps(grid, ensure_ascii=False))
+    check(len(gs) == 1 and gs[0]["timeSec"] == 110, "10×10 판당(220÷2) 계산 오류 (%s)" % gs[0]["timeSec"])
+    check(abs(gs[0]["errorRate"] - 1) < 1e-9, "10×10 오답률 계산 오류")
+    st = _j(ctx, "Records.stats(%s)" % json.dumps(grid, ensure_ascii=False))
+    check(st["avgSec"] == 110 and st["bestSec"] == 110 and st["n"] == 1, "통계 요약 오류")
+
+    # ---------- 약한 단원 ----------
+    raw2 = [
+        {"date": "2026-12-01", "typeId": "t-a", "menuId": "t-a", "title": "A", "total": 20, "correct": 12},
+        {"date": "2026-12-02", "typeId": "t-b", "menuId": "t-b", "title": "B", "total": 20, "correct": 18},
+        {"date": "2026-12-02", "typeId": "t-c", "menuId": "t-c", "title": "C", "total": 20, "correct": 20},
+        {"date": "2026-12-02", "typeId": "t-d", "menuId": "t-d", "title": "D", "total": 4, "correct": 0},
+    ]
+    items2 = _migrate(ctx, raw2)["items"]
+    weak = _j(ctx, "Records.weakUnits(%s,5)" % json.dumps(items2, ensure_ascii=False))
+    check([w["typeId"] for w in weak] == ["t-a", "t-b"], "약한 단원 정렬 오류 %s" % [w["typeId"] for w in weak])
+    check(abs(weak[0]["errorRate"] - 40) < 1e-9, "약한 단원 오답률 오류")
+    check(len(_j(ctx, "Records.unitStats(%s)" % json.dumps(items2, ensure_ascii=False))) == 4, "단원 묶기 오류")
+    byop = _j(ctx, "Records.filter(%s,{mode:'grid',op:'+'}).length" % json.dumps(items, ensure_ascii=False))
+    check(byop == 1, "10×10 덧셈 필터 오류")
+    check(_j(ctx, "Records.filter(%s,{mode:'grid',op:'×'}).length" % json.dumps(items, ensure_ascii=False)) == 0,
+          "빈 필터 결과 오류")
+
+    # ---------- 눈금/그래프 ----------
+    sc = _j(ctx, "Records.scaleFor([155,90],'time',120)")
+    check(sc["min"] == 0 and sc["max"] >= 155, "시간 눈금 최대값 오류")
+    check(120 in sc["ticks"], "시간 눈금에 목표선(120)이 없음 %s" % sc["ticks"])
+    sc2 = _j(ctx, "Records.scaleFor([3],'rate',null)")
+    check(sc2["max"] > 3 and sc2["ticks"][0] == 0, "오답률 눈금 오류")
+    sc3 = _j(ctx, "Records.scaleFor([60],'time',120)")
+    check(sc3["max"] >= 120 and 120 in sc3["ticks"], "목표선만 있는 눈금 오류 %s" % sc3)
+
+    svg = ctx.eval("Records.svgChart({points:[{label:'12/1',value:155},{label:'12/2',value:118},"
+                   "{label:'12/3',value:105}],target:120,kind:'time'})")
+    check("<svg" in svg and "viewBox=\"0 0 340" in svg, "그래프 svg 생성 실패")
+    check("ch-target" in svg, "그래프에 2분 목표 점선이 없음")
+    check("ch-ytick goal" in svg, "목표 눈금(2:00)이 표시되지 않음")
+    check("2:00" in svg, "목표 시간이 그래프에 없음")
+    check(svg.count("<circle") == 3, "점 개수 오류 (%d)" % svg.count("<circle"))
+    check("<polyline" in svg and "ch-line" in svg, "꺾은선이 없음")
+    check("2:35" in svg and "1:45" in svg, "값 라벨(시간) 오류")
+    check("NaN" not in svg and "undefined" not in svg, "그래프에 NaN/undefined")
+    check(svg.count("12/" ) >= 3, "날짜 라벨이 부족함")
+
+    rate_svg = ctx.eval("Records.svgChart({points:[{label:'12/1',value:5},{label:'12/2',value:2.5}],kind:'rate'})")
+    check("ch-target" not in rate_svg, "오답률 그래프에 목표선이 들어감")
+    check("2.5%" in rate_svg and "5%" in rate_svg, "오답률 라벨 오류")
+    check("NaN" not in rate_svg, "오답률 그래프에 NaN")
+
+    one = ctx.eval("Records.svgChart({points:[{label:'12/2',value:110}],target:120,kind:'time'})")
+    check(one.count("<circle") == 1 and "NaN" not in one, "점 하나 그래프 오류")
+    many = ctx.eval("Records.svgChart({points:%s,target:120,kind:'time'})" %
+                    json.dumps([{"label": "12/%d" % (i + 1), "value": 150 - i * 3} for i in range(20)]))
+    check("NaN" not in many and many.count("<text") < 60, "점이 많을 때 라벨이 겹침")
+    none = ctx.eval("Records.svgChart({points:[{label:'12/1',value:null}],target:120,kind:'time'})")
+    check(none == "", "값이 없는데 그래프를 그렸음")
+
+
+def test_wiring():
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    sw = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
+    app = open(os.path.join(ROOT, "assets", "app.js"), encoding="utf-8").read()
+    check("assets/records.js" in html, "index.html 에 records.js 가 없음")
+    check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
+    check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
+    check("math-practice-v4" in sw, "sw.js 캐시 버전이 v4 가 아님")
+    check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
+    for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
+        check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
+    for key in ("mathPractice.records.v2", "openRecords", "weakUnits", "svgChart", "recTypeSel"):
+        check(key in app, "app.js 에 %s 가 없음" % key)
+    check("newSheet" in app and "buildSheets" in app, "기존 기능이 사라짐")
+
+
 def main():
     verbose = "-v" in sys.argv
     ctx = load_ctx()
@@ -740,6 +940,8 @@ def main():
     test_determinism(ctx, ids, seeds)
     test_qr(ctx)
     test_render(ctx)
+    test_records(ctx)
+    test_wiring()
 
     print("검사 %d개, 실패 %d개" % (CHECKS[0], len(FAILS)))
     if FAILS:
