@@ -31,8 +31,39 @@ var Render = (function () {
     return h + '</span>';
   }
 
-  function divHTML(t) {
-    var q = (t.q === null || t.q === undefined) ? '' : esc(t.q) + (t.r ? ' … ' + esc(t.r) : '');
+  /* 소수점 자리를 맞춰 쓰는 소수 덧셈·뺄셈 세로셈 */
+  function splitDec(s) {
+    var p = String(s).split('.');
+    return [p[0] === '' ? '0' : p[0], p[1] || ''];
+  }
+  function decVertHTML(t) {
+    var A = splitDec(t.a), B = splitDec(t.b);
+    var R = (t.ans === null || t.ans === undefined) ? null : splitDec(t.ans);
+    var fd = Math.max(A[1].length, B[1].length, R ? R[1].length : 0);
+    var fi = Math.max(A[0].length, B[0].length, R ? R[0].length : 0);
+    var cols = fi + (fd ? 1 : 0) + fd;
+    var NB = '\u00a0';
+    function row(op, parts, cls, showDot) {
+      var s = '<b class="dg dop ' + cls + '">' + (op || NB) + '</b>';
+      var intStr = parts[0], frac = parts[1], i;
+      for (i = 0; i < fi - intStr.length; i++) s += '<b class="dg pad ' + cls + '">' + NB + '</b>';
+      for (i = 0; i < intStr.length; i++) s += '<b class="dg ' + cls + '">' + esc(intStr.charAt(i)) + '</b>';
+      if (fd) {
+        s += '<b class="dg dot ' + cls + '">' + (showDot ? '.' : NB) + '</b>';
+        for (i = 0; i < fd; i++) s += '<b class="dg ' + cls + '">' + (frac.charAt(i) || NB) + '</b>';
+      }
+      return s;
+    }
+    var h = '<span class="dvert" style="grid-template-columns:1.15em repeat(' + cols + ',1.02em)">';
+    h += row('', A, '', A[1].length > 0);
+    h += row(t.op, B, '', B[1].length > 0);
+    h += '<i class="drule"></i>';
+    if (R) h += row('', R, 'dans', R[1].length > 0);
+    else h += row('', ['', ''], 'dans', false);
+    return h + '</span>';
+  }
+
+  function divHTML(t) {    var q = (t.q === null || t.q === undefined) ? '' : esc(t.q) + (t.r ? ' … ' + esc(t.r) : '');
     var h = '<span class="divv">';
     h += '<b class="dv-q">' + q + '</b>';
     h += '<b class="dv-d">' + esc(t.d) + '<i class="dv-bar">)</i></b>';
@@ -107,6 +138,7 @@ var Render = (function () {
       case 'br': return '<br>';
       case 'v': return vertHTML(tok);
       case 'dv': return divHTML(tok);
+      case 'vd': return decVertHTML(tok);
       case 'tv': return tvHTML(tok);
       case 'clk': return clockSVG(tok.h, tok.m);
       default: return '';
@@ -210,7 +242,7 @@ var Render = (function () {
     var ansToks = p.answer || [];
     if (isAns && ansToks.length === 1) {
       var a0 = ansToks[0];
-      if (a0.k === 'v' || a0.k === 'tv' || a0.k === 'dv') {
+      if (a0.k === 'v' || a0.k === 'tv' || a0.k === 'dv' || a0.k === 'vd') {
         toks = toks.map(function (t) { return t.k === a0.k ? a0 : t; });
         ansToks = [];
       }

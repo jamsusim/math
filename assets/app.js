@@ -148,7 +148,11 @@
   function renderDiag() {
     chips($('diagChips'), [
       { value: '3-1', label: '초3 1학기' },
-      { value: '3-2', label: '초3 2학기' }
+      { value: '3-2', label: '초3 2학기' },
+      { value: '4-1', label: '초4 1학기' },
+      { value: '4-2', label: '초4 2학기' },
+      { value: '5-1', label: '초5 1학기' },
+      { value: '5-2', label: '초5 2학기' }
     ], state.diagGrade, function (v) { state.diagGrade = v; renderDiag(); });
     var list = menuOf('diag', function (m) { return m.grade === state.diagGrade; });
     renderList($('diagList'), list);
@@ -156,32 +160,35 @@
 
   function soonText(label) {
     return '<div class="soon"><b>' + Render.esc(label) + '</b> 목차는 아직 준비 중입니다.<br>' +
-      '지금은 초3-1·초3-2 연산과 초4-1 각도까지 쓸 수 있어요.</div>';
+      '지금은 초3~초5 연산과 초4-1 각도까지 쓸 수 있어요.</div>';
   }
 
+  var GRADE_TABS = [
+    { value: '1', label: '초1', soon: true }, { value: '2', label: '초2', soon: true },
+    { value: '3', label: '초3' }, { value: '4', label: '초4' },
+    { value: '5', label: '초5' }, { value: '6', label: '초6', soon: true },
+    { value: 'm1', label: '중1', soon: true }, { value: 'm2', label: '중2', soon: true },
+    { value: 'm3', label: '중3', soon: true }
+  ];
+  var SEMESTERS = { '3': ['3-1', '3-2'], '4': ['4-1', '4-2'], '5': ['5-1', '5-2'] };
+  var SEM_LABEL = {
+    '3-1': '초3-1 (1학기)', '3-2': '초3-2 (2학기)',
+    '4-1': '초4-1 (1학기)', '4-2': '초4-2 (2학기)',
+    '5-1': '초5-1 (1학기)', '5-2': '초5-2 (2학기)'
+  };
+
   function renderGrade() {
-    chips($('gradeChips'), [
-      { value: '1', label: '초1', soon: true }, { value: '2', label: '초2', soon: true },
-      { value: '3', label: '초3' }, { value: '4', label: '초4', soon: true },
-      { value: '5', label: '초5', soon: true }, { value: '6', label: '초6', soon: true },
-      { value: 'm1', label: '중1', soon: true }, { value: 'm2', label: '중2', soon: true },
-      { value: 'm3', label: '중3', soon: true }
-    ], state.gradeSelected || '3', function (v, item) {
-      if (item && item.soon) {
-        state.gradeSelected = v;
-        renderGrade();
-        $('gradeSelects').innerHTML = '';
-        $('gradeList').innerHTML = soonText(item.label);
-        return;
-      }
+    chips($('gradeChips'), GRADE_TABS, state.gradeSelected || '3', function (v, item) {
       state.gradeSelected = v;
       renderGrade();
     });
-    if (state.gradeSelected && state.gradeSelected !== '3') {
+    var sems = SEMESTERS[state.gradeSelected];
+    if (!sems) {
       $('gradeSelects').innerHTML = '';
       $('gradeList').innerHTML = soonText(gradeLabel(state.gradeSelected));
       return;
     }
+    if (sems.indexOf(state.gradeGrade) < 0) state.gradeGrade = sems[0];
     var semester = state.gradeGrade;
     var units = [];
     MathGen.menu.forEach(function (m) {
@@ -190,12 +197,12 @@
     var sel = '<select id="gradeUnit">' + units.map(function (u) {
       return '<option value="' + Render.esc(u) + '">' + Render.esc(u) + '</option>';
     }).join('') + '</select>';
-    var semi = '<select id="gradeSemi">' +
-      '<option value="3-1"' + (semester === '3-1' ? ' selected' : '') + '>초3-1 (1학기)</option>' +
-      '<option value="3-2"' + (semester === '3-2' ? ' selected' : '') + '>초3-2 (2학기)</option></select>';
+    var semi = '<select id="gradeSemi">' + sems.map(function (s) {
+      return '<option value="' + s + '"' + (semester === s ? ' selected' : '') + '>' + Render.esc(SEM_LABEL[s] || s) + '</option>';
+    }).join('') + '</select>';
     $('gradeSelects').innerHTML = semi + sel;
     $('gradeSemi').addEventListener('change', function () {
-      state.gradeGrade = this.value; renderGrade();
+      state.gradeGrade = this.value; state.gradeUnit = null; renderGrade();
     });
     var unitSel = $('gradeUnit');
     if (unitSel) {
@@ -213,8 +220,6 @@
     var names = [];
     menuOf('area').forEach(function (m) { if (names.indexOf(m.area) < 0) names.push(m.area); });
     var items = names.map(function (n) { return { value: n, label: n }; });
-    items.push({ value: '__soon1', label: '혼합계산', soon: true });
-    items.push({ value: '__soon2', label: '어림하기', soon: true });
     items.push({ value: '__soon3', label: '비와 비율', soon: true });
     chips($('areaChips'), items, state.areaName, function (v, item) {
       state.areaName = v;
@@ -222,10 +227,10 @@
       if (item && item.soon) $('areaList').innerHTML = soonText(item.label);
     });
     if (String(state.areaName).indexOf('__soon') === 0) {
-      $('areaList').innerHTML = soonText(
-        state.areaName === '__soon1' ? '혼합계산' : (state.areaName === '__soon2' ? '어림하기' : '비와 비율'));
+      $('areaList').innerHTML = soonText('비와 비율');
       return;
     }
+    if (names.indexOf(state.areaName) < 0) state.areaName = names[0];
     var list = menuOf('area', function (m) { return m.area === state.areaName; });
     renderList($('areaList'), list);
   }
@@ -448,6 +453,7 @@
     save(LS_SET, {
       tab: state.tab, typeId: state.typeId, count: state.count, pages: state.pages,
       base: state.base, diagGrade: state.diagGrade, gradeGrade: state.gradeGrade,
+      gradeSelected: state.gradeSelected, gradeUnit: state.gradeUnit,
       areaName: state.areaName, custom: state.custom, customMode: state.customMode
     });
   }
@@ -461,6 +467,8 @@
     state.base = typeof s.base === 'number' ? s.base : state.base;
     state.diagGrade = s.diagGrade || '3-1';
     state.gradeGrade = s.gradeGrade || '3-1';
+    state.gradeSelected = s.gradeSelected || '3';
+    state.gradeUnit = s.gradeUnit || null;
     state.areaName = s.areaName || '10×10칸';
     state.custom = s.custom || 20;
     state.customMode = !!s.customMode;

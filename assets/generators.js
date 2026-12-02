@@ -926,6 +926,758 @@ var MathGen = (function () {
     return out;
   }
 
+  /* ================= 초4·초5 공통 도우미 ================= */
+  function gcdInt(a, b) {
+    a = Math.abs(a); b = Math.abs(b);
+    while (b) { var t = a % b; a = b; b = t; }
+    return a || 1;
+  }
+  function lcmInt(a, b) { return a / gcdInt(a, b) * b; }
+  function reduceFrac(n, d) { var g = gcdInt(n, d); return [n / g, d / g]; }
+  /* 5학년 답: 기약분수, 가분수는 대분수로 */
+  function fracAnswer(n, d) {
+    var r = reduceFrac(n, d), num = r[0], den = r[1];
+    if (den === 1) return [T(String(num))];
+    if (num < den) return [F(num, den)];
+    return [MX(Math.floor(num / den), num % den, den)];
+  }
+  /* 4학년 답: 약분하지 않고(아직 배우지 않음), 가분수는 대분수로 */
+  function fracAnswerPlain(n, d) {
+    if (n === 0) return [T('0')];
+    if (n % d === 0) return [T(String(n / d))];
+    if (n < d) return [F(n, d)];
+    return [MX(Math.floor(n / d), n % d, d)];
+  }
+  /* 주어지는 분수는 기약분수로 (5학년 문제) */
+  function properFrac(rng, dmax) {
+    var d = rng.int(2, dmax || 9), n = rng.int(1, d - 1), guard = 0;
+    while (d > 2 && gcdInt(n, d) !== 1 && guard++ < 200) n = rng.int(1, d - 1);
+    return [n, d];
+  }
+  function pow10(p) { var v = 1; for (var i = 0; i < p; i++) v *= 10; return v; }
+  function decOf(s) {
+    var p = String(s).split('.');
+    return { int: parseInt(p[0] + (p[1] || ''), 10) || 0, places: (p[1] || '').length };
+  }
+  function fmtDecKeep(iv, places) {
+    var s = String(iv);
+    if (places <= 0) return s;
+    while (s.length <= places) s = '0' + s;
+    return s.slice(0, s.length - places) + '.' + s.slice(s.length - places);
+  }
+  function fmtDec(iv, places) {
+    var s = fmtDecKeep(iv, places);
+    if (places > 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    return s;
+  }
+  function comma(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function josaWa(n) { return [0, 1, 3, 6, 7, 8].indexOf(Math.abs(n) % 10) >= 0 ? '과' : '와'; }
+  function josaEul(n) { return [0, 1, 3, 6, 7, 8].indexOf(Math.abs(n) % 10) >= 0 ? '을' : '를'; }
+  /* 소수 세로셈(소수점 자리를 맞춰 쓰는 덧셈·뺄셈) */
+  function VD(a, b, op, ans) { return { k: 'vd', a: a, b: b, op: op, ans: ans === undefined ? null : ans }; }
+
+  /* ================= 식(혼합계산) 만들기 ================= */
+  function ND(v) { return { t: 'n', val: v }; }
+  function OP(op, l, r, wrap) {
+    if (!l || !r) return null;
+    var val;
+    if (op === '+') val = l.val + r.val;
+    else if (op === '-') { if (l.val < r.val) return null; val = l.val - r.val; }
+    else if (op === '×') val = l.val * r.val;
+    else { if (!r.val || l.val % r.val !== 0) return null; val = l.val / r.val; }
+    return { t: 'o', op: op, l: l, r: r, val: val, wrap: wrap || '' };
+  }
+  function astText(n) {
+    if (n.t === 'n') return String(n.val);
+    var s = astText(n.l) + ' ' + n.op + ' ' + astText(n.r);
+    if (n.wrap === '()') return '(' + s + ')';
+    if (n.wrap === '{}') return '{' + s + '}';
+    return s;
+  }
+  function astFlat(n) {
+    if (n.t === 'n') return { v: n.val };
+    var o = { op: n.op, l: astFlat(n.l), r: astFlat(n.r) };
+    if (n.wrap) o.wrap = n.wrap;
+    return o;
+  }
+  function exprProblem(ast) {
+    return P([T(astText(ast) + ' =')], [T(String(ast.val))],
+      { kind: 'expr', ast: astFlat(ast), value: ast.val });
+  }
+  /* 빌더가 null 이면 다시 뽑는다 */
+  function exprGen(builder) {
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        var made = null, guard = 0;
+        while (!made && guard++ < 400) made = builder(rng);
+        out.push(made ? exprProblem(made) : exprProblem(OP('+', ND(2), ND(3))));
+      }
+      return out;
+    };
+  }
+
+  /* ================= 초4-1 3. 곱셈과 나눗셈 ================= */
+  function mul3xTensGen(vertical) { // 세자리 수 × 몇십
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        var a = rng.int(102, 999), b = rng.int(2, 9) * 10, p = a * b;
+        out.push(P(vertical ? [V(a, b, '×', 0)] : [T(a + ' × ' + b + ' =')],
+          vertical ? [V(a, b, '×', 0, p)] : [T(String(p))],
+          { a: a, b: b, p: p }));
+      }
+      return out;
+    };
+  }
+  function mul3x2Gen(vertical) { // 세자리 수 × 두자리 수
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        var a = rng.int(102, 999), b = rng.int(11, 99);
+        if (b % 10 === 0) b += 1;
+        var p = a * b;
+        out.push(P(vertical ? [V(a, b, '×', 2)] : [T(a + ' × ' + b + ' =')],
+          vertical ? [V(a, b, '×', 2, p, partialsOf(a, b))] : [T(String(p))],
+          { a: a, b: b, p: p }));
+      }
+      return out;
+    };
+  }
+  /* kind: 'tens' 몇십으로 나누기 / 'tensone' 몇십몇으로 / 'q1' 몫이 한자리 / 'q2' 몫이 두자리 */
+  function divBy2Gen(vertical, kind) {
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        var b = 12, n = 120, q = 10, r = 0, guard = 0, done = false;
+        while (!done && guard++ < 6000) {
+          if (kind === 'tens') b = rng.int(1, 9) * 10;
+          else if (kind === 'tensone') { b = rng.int(11, 99); if (b % 10 === 0) continue; }
+          else b = rng.int(11, 99);
+          if (kind === 'q1') q = rng.int(2, 9);
+          else if (kind === 'q2') q = rng.int(10, Math.floor(999 / b));
+          else q = 0;
+          if (q) {
+            r = rng.next() < 0.5 ? 0 : rng.int(1, b - 1);
+            n = b * q + r;
+          } else {
+            n = rng.int(100, 999);
+            q = Math.floor(n / b); r = n % b;
+          }
+          if (n < 100 || n > 999) continue;
+          if (kind === 'q1' && (q < 2 || q > 9)) continue;
+          if (kind === 'q2' && q < 10) continue;
+          done = true;
+        }
+        out.push(P(vertical ? [DV(b, n)] : [T(n + ' ÷ ' + b + ' =')],
+          vertical ? [DV(b, n, q, r)] : [T(String(q) + (r ? ' … ' + r : ''))],
+          { b: b, n: n, q: q, r: r, kind: 'div' }));
+      }
+      return out;
+    };
+  }
+
+  /* ================= 초4-2 1. 분수의 덧셈과 뺄셈 ================= */
+  /* 분모가 같은 분수끼리의 계산. meta 는 가분수/대분수를 모두 (분자, 분모) 하나로 적는다. */
+  function sameDenomProper(op, rng) {
+    var d = rng.int(3, 12), a = rng.int(1, d - 1), b = rng.int(1, d - 1);
+    if (op === '-' && a <= b) { var t = a; a = b; b = t; if (a === b) a = Math.min(d - 1, a + 1); }
+    var n = op === '+' ? a + b : a - b;
+    return P([F(a, d), T(' ' + op + ' '), F(b, d), T(' =')],
+      fracAnswerPlain(n, d), { kind: 'frac', op: op, n1: a, d1: d, n2: b, d2: d, noReduce: true, den: d });
+  }
+  function sameDenomMixed(op, carry, rng) {
+    var d = rng.int(3, 12);
+    var w1 = rng.int(1, 6), w2 = rng.int(1, 5);
+    if (op === '-') { if (w1 <= w2) w1 = w2 + rng.int(1, 3); }
+    var n1 = rng.int(1, d - 1), n2 = rng.int(1, d - 1);
+    if (op === '+') {
+      if (carry) { while (n1 + n2 < d) { n1 = rng.int(1, d - 1); n2 = rng.int(1, d - 1); } }
+      else { while (n1 + n2 >= d) { n1 = rng.int(1, d - 1); n2 = rng.int(1, d - 1); } }
+    } else {
+      if (carry) { // 받아내림 있음: n1 < n2, 자연수 부분에서 1을 받아온다
+        while (n1 >= n2) { n1 = rng.int(1, d - 1); n2 = rng.int(1, d - 1); }
+        if (w1 - w2 < 1) w1 = w2 + 1;
+      } else {
+        while (n1 < n2) { n1 = rng.int(1, d - 1); n2 = rng.int(1, d - 1); }
+      }
+    }
+    var N1 = w1 * d + n1, N2 = w2 * d + n2, R = op === '+' ? N1 + N2 : N1 - N2;
+    return P([MX(w1, n1, d), T(' ' + op + ' '), MX(w2, n2, d), T(' =')],
+      fracAnswerPlain(R, d), { kind: 'frac', op: op, n1: N1, d1: d, n2: N2, d2: d, noReduce: true, den: d });
+  }
+  function naturalMinusMixed(rng) {
+    var d = rng.int(3, 12), w = rng.int(1, 5), n = rng.int(1, d - 1);
+    var nat = w + rng.int(1, 4);
+    var R = nat * d - (w * d + n);
+    return P([T(nat + ' - '), MX(w, n, d), T(' =')],
+      fracAnswerPlain(R, d), { kind: 'frac', op: '-', n1: nat * d, d1: d, n2: w * d + n, d2: d, noReduce: true, den: d });
+  }
+
+  /* ================= 초4-2 3. 소수의 덧셈과 뺄셈 ================= */
+  function decPlaceRead(rng) { // 1) 소수 알아보기
+    if (rng.next() < 0.55) {
+      var t = rng.int(1, 9), h = rng.int(0, 9);
+      var iv = t * 10 + h;
+      return P([T('0.1이 ' + t + '개, 0.01이 ' + h + '개인 수는 '), BOX('w'), T('입니다.')],
+        [T(fmtDec(iv, 2))], { kind: 'decRead', t: t, h: h, value: iv, places: 2 });
+    }
+    var w = rng.int(1, 9), t2 = rng.int(0, 9), h2 = rng.int(1, 9);
+    var iv2 = w * 100 + t2 * 10 + h2;
+    return P([T(fmtDecKeep(iv2, 2) + '는 0.01이 몇 개인 수입니까?')],
+      [T(String(iv2))], { kind: 'decRead2', value: iv2 });
+  }
+  function decCompare42(rng) {
+    var ap = rng.pick([1, 2]), bp = rng.pick([1, 2]);
+    var ai = rng.int(pow10(ap), 10 * pow10(ap) - 1);
+    var bi = rng.int(pow10(bp), 10 * pow10(bp) - 1);
+    var p = Math.max(ap, bp);
+    var A = ai * pow10(p - ap), B = bi * pow10(p - bp);
+    var guard = 0;
+    while (A === B && guard++ < 200) {
+      bi = rng.int(pow10(bp), 10 * pow10(bp) - 1);
+      B = bi * pow10(p - bp);
+    }
+    return P([T(fmtDecKeep(ai, ap) + ' '), BOX(), T(' ' + fmtDecKeep(bi, bp))],
+      [T(A < B ? '<' : '>')], { kind: 'dcmp', ai: ai, ap: ap, bi: bi, bp: bp });
+  }
+  function decRelation42(rng) { // 3) 소수 사이의 관계
+    var pick = rng.int(0, 3);
+    var p = rng.pick([1, 2]);
+    var iv = rng.int(pow10(p) / 2, 10 * pow10(p) - 1);
+    if (pick === 0) {
+      var k = rng.int(11, 99);
+      return P([T('0.1이 ' + k + '개인 수는 '), BOX('w'), T('입니다.')],
+        [T(fmtDec(k, 1))], { kind: 'rel', iv: k, p: 1, mult: 1 });
+    }
+    if (pick === 1) {
+      return P([T(fmtDecKeep(iv, p) + '의 10배는 '), BOX('w'), T('입니다.')],
+        [T(fmtDec(iv * 10, p))], { kind: 'rel', iv: iv, p: p, mult: 10 });
+    }
+    if (pick === 2) {
+      return P([T(fmtDecKeep(iv, p) + '의 100배는 '), BOX('w'), T('입니다.')],
+        [T(fmtDec(iv * 100, p))], { kind: 'rel', iv: iv, p: p, mult: 100 });
+    }
+    var p2 = 1, iv2 = rng.int(pow10(p2), 10 * pow10(p2) - 1);
+    return P([T(fmtDec(iv2, p2) + '의 '), F(1, 10), T('은 '), BOX('w'), T('입니다.')],
+      [T(fmtDec(iv2, p2 + 1))], { kind: 'rel', iv: iv2, p: p2, mult: 0.1 });
+  }
+  /* 소수 덧셈·뺄셈: ap·bp 는 소수 자리 수, vertical 이면 소수점을 맞춘 세로셈 */
+  function decAddSubGen(op, ap, bp, vertical) {
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        var aPl = ap === 'mix' ? rng.pick([1, 2]) : ap;
+        var bPl = bp === 'mix' ? rng.pick([1, 2]) : bp;
+        var ai = rng.int(pow10(aPl), 10 * pow10(aPl) - 1);
+        var bi = rng.int(pow10(bPl), 10 * pow10(bPl) - 1);
+        if (ai % 10 === 0) ai += 1;
+        if (bi % 10 === 0) bi += 1;
+        var rp = Math.max(aPl, bPl);
+        var A = ai * pow10(rp - aPl), B, R;
+        if (op === '+') {
+          bi = rng.int(pow10(bPl), 10 * pow10(bPl) - 1);
+          B = bi * pow10(rp - bPl);
+        } else {
+          var step = pow10(rp - bPl);
+          var maxK = Math.floor((A - 1) / step);
+          if (maxK < 1) { bPl = rp; step = 1; maxK = A - 1; }
+          bi = rng.int(1, maxK);
+          B = bi * step;
+        }
+        R = op === '+' ? A + B : A - B;
+        var aStr = fmtDecKeep(ai, aPl), bStr = fmtDecKeep(bi, bPl), rStr = fmtDec(R, rp);
+        out.push(P(vertical ? [VD(aStr, bStr, op)] : [T(aStr + ' ' + op + ' ' + bStr + ' =')],
+          vertical ? [VD(aStr, bStr, op, rStr)] : [T(rStr)],
+          { kind: 'dec', ai: ai, ap: aPl, bi: bi, bp: bPl, op: op, ri: R, rp: rp }));
+      }
+      return out;
+    };
+  }
+
+  /* ================= 초5-1 1. 자연수의 혼합계산 ================= */
+  function mixAddSubChain(rng, n) {
+    var ast = ND(rng.int(20, 90));
+    for (var i = 0; i < n; i++) {
+      var op = rng.next() < 0.5 ? '+' : '-';
+      var v = rng.int(5, 60);
+      var next = OP(op, ast, ND(v));
+      if (!next) next = OP('+', ast, ND(v));
+      ast = next;
+    }
+    return ast;
+  }
+  var MIX_BUILDERS = [
+    /* 1) 덧셈과 뺄셈이 섞여 있는 식 (세 수) */
+    function (r) { return mixAddSubChain(r, 2); },
+    /* 2) 덧셈과 뺄셈이 섞여 있는 식 (네 수) */
+    function (r) { return mixAddSubChain(r, 3); },
+    /* 3) 곱셈과 나눗셈이 섞여 있는 식 (세 수) */
+    function (r) {
+      if (r.next() < 0.5) {
+        var a = r.int(2, 9), b = r.int(2, 9), p = a * b, divs = [];
+        for (var i = 2; i <= 9; i++) if (p % i === 0) divs.push(i);
+        if (!divs.length) return null;
+        return OP('÷', OP('×', ND(a), ND(b)), ND(divs[r.int(0, divs.length - 1)]));
+      }
+      var bb = r.int(2, 9), q = r.int(2, 12);
+      return OP('×', OP('÷', ND(bb * q), ND(bb)), ND(r.int(2, 9)));
+    },
+    /* 4) 곱셈과 나눗셈이 섞여 있는 식 (네 수) */
+    function (r) {
+      if (r.next() < 0.5) {
+        var a = r.int(2, 9), b = r.int(2, 9), p = a * b, divs = [];
+        for (var i = 2; i <= 9; i++) if (p % i === 0) divs.push(i);
+        if (!divs.length) return null;
+        return OP('×', OP('÷', OP('×', ND(a), ND(b)), ND(divs[r.int(0, divs.length - 1)])), ND(r.int(2, 9)));
+      }
+      var b2 = r.int(2, 9), q = r.int(2, 9);
+      var n1 = OP('÷', ND(b2 * q), ND(b2));
+      var n2 = OP('×', n1, ND(r.int(2, 9)));
+      if (!n2) return null;
+      var divs2 = [];
+      for (var j = 2; j <= 9; j++) if (n2.val % j === 0) divs2.push(j);
+      if (!divs2.length) return null;
+      return OP('÷', n2, ND(divs2[r.int(0, divs2.length - 1)]));
+    },
+    /* 5) 덧셈과 뺄셈, 곱셈이 섞여 있는 식 */
+    function (r) {
+      var b = r.int(2, 9), c = r.int(2, 9), a = r.int(11, 99);
+      var prod = OP('×', ND(b), ND(c));
+      var pick = r.int(0, 3);
+      if (pick === 0) return OP('+', ND(a), prod);
+      if (pick === 1) return OP('-', ND(a), prod);
+      if (pick === 2) return OP('+', prod, ND(a));
+      return OP('-', prod, ND(a));
+    },
+    /* 6) 덧셈과 뺄셈, 나눗셈이 섞여 있는 식 (세 수) */
+    function (r) {
+      var c = r.int(2, 9), q = r.int(2, 12), b = c * q, a = r.int(11, 99);
+      var div = OP('÷', ND(b), ND(c));
+      if (r.next() < 0.35) { // a ÷ b + c
+        var b3 = r.int(2, 9), a3 = b3 * r.int(2, 12);
+        return OP('+', OP('÷', ND(a3), ND(b3)), ND(a));
+      }
+      var pick = r.int(0, 3);
+      if (pick === 0) return OP('+', ND(a), div);
+      if (pick === 1) return OP('-', ND(a), div);
+      if (pick === 2) return OP('+', div, ND(a));
+      return OP('-', div, ND(a));
+    },
+    /* 7) 덧셈과 뺄셈, 나눗셈이 섞여 있는 식 (네 수) */
+    function (r) {
+      var c = r.int(2, 9), q = r.int(2, 12), b = c * q, a = r.int(20, 90), d = r.int(5, 60);
+      var div = OP('÷', ND(b), ND(c));
+      var pick = r.int(0, 2);
+      if (pick === 0) return OP('-', OP('+', ND(a), div), ND(d));
+      if (pick === 1) return OP('+', OP('-', ND(a), div), ND(d));
+      return OP('-', OP('+', div, ND(d)), ND(a));
+    },
+    /* 8) ( )가 있는 식 (세 수) */
+    function (r) {
+      var pick = r.int(0, 3);
+      if (pick === 3) {
+        var c = r.int(2, 9), k = r.int(3, 20), sum = c * k, a = r.int(5, sum - 5);
+        var b = sum - a;
+        if (b < 1) return null;
+        return OP('÷', OP('+', ND(a), ND(b), '()'), ND(c));
+      }
+      var a2 = r.int(11, 40), b2 = r.int(11, 40), c2 = r.int(2, 9);
+      if (pick === 0) return OP('×', OP('+', ND(a2), ND(b2), '()'), ND(c2));
+      if (pick === 1) return OP('×', ND(c2), OP('+', ND(a2), ND(b2), '()'));
+      if (pick === 2) return OP('×', OP('-', ND(a2), ND(b2), '()'), ND(c2));
+      return OP('×', ND(c2), OP('-', ND(a2), ND(b2), '()'));
+    },
+    /* 9) ( )가 있는 식 (네 수) */
+    function (r) {
+      var a = r.int(11, 50), b = r.int(11, 50), c = r.int(2, 9), d = r.int(5, 60);
+      var pick = r.int(0, 3);
+      if (pick === 0) return OP('-', OP('×', OP('+', ND(a), ND(b), '()'), ND(c)), ND(d));
+      if (pick === 1) return OP('+', OP('×', OP('-', ND(a), ND(b), '()'), ND(c)), ND(d));
+      if (pick === 2) {
+        var prod = OP('×', OP('+', ND(a), ND(b), '()'), ND(c));
+        if (!prod) return null;
+        var divs = [];
+        for (var i = 2; i <= 9; i++) if (prod.val % i === 0) divs.push(i);
+        if (!divs.length) return null;
+        return OP('÷', prod, ND(divs[r.int(0, divs.length - 1)]));
+      }
+      return OP('-', ND(d), OP('×', OP('+', ND(a), ND(b), '()'), ND(c)));
+    },
+    /* 10) 덧셈, 뺄셈, 곱셈, 나눗셈이 섞여 있는 식 (다섯 수) */
+    function (r) {
+      var b = r.int(2, 9), c = r.int(2, 9), e = r.int(2, 9), q = r.int(2, 9), a = r.int(50, 200);
+      var head = OP('+', ND(a), OP('×', ND(b), ND(c)));
+      if (!head) return null;
+      return OP('-', head, OP('÷', ND(e * q), ND(e)));
+    },
+    /* 11) ( ), { }가 있는 식 (다섯 수) */
+    function (r) {
+      var d = r.int(2, 9), e = r.int(10, 80);
+      var pick = r.int(0, 2);
+      if (pick === 0) {
+        var a = r.int(2, 9), b = r.int(20, 40), c = r.int(2, 15);
+        var mid = OP('+', ND(a), OP('-', ND(b), ND(c), '()'), '{}');
+        if (!mid) return null;
+        return OP('+', OP('×', mid, ND(d)), ND(e));
+      }
+      if (pick === 1) {
+        var a2 = r.int(12, 30), b2 = r.int(2, 10), c2 = r.int(2, 10);
+        var mid2 = OP('-', ND(a2), OP('+', ND(b2), ND(c2), '()'), '{}');
+        if (!mid2) return null;
+        return OP('+', ND(e), OP('×', mid2, ND(d)));
+      }
+      var a3 = r.int(2, 9), b3 = r.int(20, 40), c3 = r.int(2, 15);
+      var mid3 = OP('+', ND(a3), OP('-', ND(b3), ND(c3), '()'), '{}');
+      if (!mid3) return null;
+      return OP('-', OP('×', mid3, ND(d)), ND(e));
+    },
+    /* 12) ( ), { }가 있는 식 (여섯 수 이상) */
+    function (r) {
+      var d = r.int(2, 9), e = r.int(10, 60), f = r.int(5, 40);
+      var pick = r.int(0, 2);
+      if (pick === 0) {
+        var b = r.int(2, 12), c = r.int(2, 12), a = b + c + r.int(1, 20);
+        var mid = OP('-', ND(a), OP('+', ND(b), ND(c), '()'), '{}');
+        if (!mid) return null;
+        var n1 = OP('+', OP('×', mid, ND(d)), ND(e));
+        if (!n1) return null;
+        return OP('-', n1, ND(f));
+      }
+      if (pick === 1) {
+        var a2 = r.int(2, 9), b2 = r.int(20, 40), c2 = r.int(2, 15);
+        var mid2 = OP('+', ND(a2), OP('-', ND(b2), ND(c2), '()'), '{}');
+        if (!mid2) return null;
+        var pr = OP('×', mid2, ND(d));
+        var s1 = OP('-', pr, ND(e));
+        if (!s1) return null;
+        return OP('+', s1, ND(f));
+      }
+      var a3 = r.int(2, 9), b3 = r.int(20, 40), c3 = r.int(2, 15);
+      var mid3 = OP('+', ND(a3), OP('-', ND(b3), ND(c3), '()'), '{}');
+      if (!mid3) return null;
+      var pr2 = OP('×', mid3, ND(d));
+      if (!pr2) return null;
+      var divs = [];
+      for (var i = 2; i <= 9; i++) if (pr2.val % i === 0) divs.push(i);
+      if (!divs.length) return null;
+      return OP('+', OP('÷', pr2, ND(divs[r.int(0, divs.length - 1)])), ND(f));
+    }
+  ];
+
+  /* ================= 초5-1 2. 약수와 배수 ================= */
+  function divisorsOf(n) {
+    var out = [];
+    for (var i = 1; i <= n; i++) if (n % i === 0) out.push(i);
+    return out;
+  }
+  function divisorsGen(rng) {
+    var n = 12, list = [];
+    for (var t = 0; t < 500; t++) {
+      n = rng.int(12, 96); list = divisorsOf(n);
+      if (list.length >= 4 && list.length <= 10) break;
+    }
+    return P([T(n + '의 약수를 모두 구하시오.')], [T(list.join(', '))],
+      { kind: 'divisors', n: n, list: list });
+  }
+  function multiplesGen(rng) {
+    var n = rng.int(2, 12), k = rng.int(3, 6), list = [];
+    for (var i = 1; i <= k; i++) list.push(n * i);
+    return P([T(n + '의 배수를 작은 수부터 ' + k + '개 구하시오.')], [T(list.join(', '))],
+      { kind: 'multiples', n: n, k: k, list: list });
+  }
+  function commonDivisorsGen(rng) {
+    var g = rng.int(2, 9), a = rng.int(2, 6), b = rng.int(2, 6);
+    while (gcdInt(a, b) !== 1) b = rng.int(2, 6);
+    var n1 = g * a, n2 = g * b;
+    var list = divisorsOf(gcdInt(n1, n2));
+    return P([T(n1 + josaWa(n1) + ' ' + n2 + '의 공약수를 모두 구하시오.')], [T(list.join(', '))],
+      { kind: 'cdiv', n1: n1, n2: n2, list: list });
+  }
+  function gcdGen(rng) {
+    var g = rng.int(2, 9), a = rng.int(2, 7), b = rng.int(2, 7);
+    while (gcdInt(a, b) !== 1) b = rng.int(2, 7);
+    var n1 = g * a, n2 = g * b;
+    return P([T(n1 + josaWa(n1) + ' ' + n2 + '의 최대공약수를 공약수로 나누어 구하시오.')], [T(String(gcdInt(n1, n2)))],
+      { kind: 'gcd', n1: n1, n2: n2 });
+  }
+  function commonMultiplesGen(rng) {
+    var a = 2, b = 3, l = 6;
+    for (var t = 0; t < 400; t++) {
+      a = rng.int(2, 9); b = rng.int(2, 9);
+      if (a === b) continue;
+      l = lcmInt(a, b);
+      if (l >= 6 && l <= 30) break;
+    }
+    var k = rng.int(3, 5), list = [];
+    for (var i = 1; i <= k; i++) list.push(l * i);
+    return P([T(a + josaWa(a) + ' ' + b + '의 공배수를 작은 수부터 ' + k + '개 구하시오.')], [T(list.join(', '))],
+      { kind: 'cmul', a: a, b: b, list: list });
+  }
+  function lcmGen(rng) {
+    var a = 2, b = 3, l = 6;
+    for (var t = 0; t < 400; t++) {
+      a = rng.int(2, 9); b = rng.int(2, 9);
+      if (a === b || gcdInt(a, b) < 2) continue;
+      l = lcmInt(a, b);
+      if (l >= 6 && l <= 60) break;
+    }
+    return P([T(a + josaWa(a) + ' ' + b + '의 최소공배수를 공약수를 이용하여 구하시오.')], [T(String(l))],
+      { kind: 'lcm', a: a, b: b });
+  }
+
+  /* ================= 초5-1 4. 약분과 통분 ================= */
+  function equivFracGen(rng) {
+    var d = rng.int(2, 9), n = rng.int(1, d - 1);
+    var r = reduceFrac(n, d);
+    n = r[0]; d = r[1];
+    var toks = [];
+    [2, 3, 4].forEach(function (k, i) {
+      if (i) toks.push(T(', '));
+      toks.push(F(n * k, d * k));
+    });
+    return P([F(n, d), T('와 크기가 같은 분수를 3개 만드시오.')], toks,
+      { kind: 'equiv', n: n, d: d });
+  }
+  function reduceFracGen(rng) {
+    var n = 4, d = 8;
+    for (var t = 0; t < 400; t++) {
+      d = rng.int(4, 24); n = rng.int(2, d - 1);
+      if (gcdInt(n, d) >= 2) break;
+    }
+    var r = reduceFrac(n, d);
+    return P([F(n, d), T('를 약분하여 기약분수로 나타내시오.')], [F(r[0], r[1])],
+      { kind: 'reduce', n: n, d: d });
+  }
+  function commonDenomGen(rng) {
+    var f1 = properFrac(rng), f2 = properFrac(rng), guard = 0;
+    while (f2[1] === f1[1] && guard++ < 200) f2 = properFrac(rng);
+    var n1 = f1[0], d1 = f1[1], n2 = f2[0], d2 = f2[1];
+    var L = lcmInt(d1, d2);
+    return P([F(n1, d1), T('와 '), F(n2, d2), T('를 통분하시오.')],
+      [F(n1 * (L / d1), L), T(', '), F(n2 * (L / d2), L)],
+      { kind: 'cdenom', n1: n1, d1: d1, n2: n2, d2: d2, L: L });
+  }
+  function fracCompare51(rng) {
+    var f1 = properFrac(rng), f2 = properFrac(rng), guard = 0;
+    while (f2[1] === f1[1] && guard++ < 200) f2 = properFrac(rng);
+    var n1 = f1[0], d1 = f1[1], n2 = f2[0], d2 = f2[1];
+    while (n1 * d2 === n2 * d1 && guard++ < 400) {
+      f2 = properFrac(rng); n2 = f2[0]; d2 = f2[1];
+    }
+    return P([F(n1, d1), T(' '), BOX(), T(' '), F(n2, d2)], [T(n1 * d2 < n2 * d1 ? '<' : '>')],
+      { kind: 'fcmp', n1: n1, d1: d1, n2: n2, d2: d2 });
+  }
+
+  /* ================= 초5-1 5. 분수의 덧셈과 뺄셈 ================= */
+  function fracProperAdd51(rng) {
+    var f1 = properFrac(rng), f2 = properFrac(rng), guard = 0;
+    while (f2[1] === f1[1] && guard++ < 200) f2 = properFrac(rng);
+    var n1 = f1[0], d1 = f1[1], n2 = f2[0], d2 = f2[1];
+    var N = n1 * d2 + n2 * d1, D = d1 * d2;
+    return P([F(n1, d1), T(' + '), F(n2, d2), T(' =')], fracAnswer(N, D),
+      { kind: 'frac', op: '+', n1: n1, d1: d1, n2: n2, d2: d2 });
+  }
+  function mixedAdd51(carry, rng) {
+    var f1 = properFrac(rng), f2 = properFrac(rng), guard = 0;
+    while (f2[1] === f1[1] && guard++ < 200) f2 = properFrac(rng);
+    var d1 = f1[1], n1 = f1[0], d2 = f2[1], n2 = f2[0];
+    var w1 = rng.int(1, 5), w2 = rng.int(1, 5);
+    var fs = n1 * d2 + n2 * d1, fd = d1 * d2;
+    guard = 0;
+    while (((fs >= fd) !== !!carry) && guard++ < 800) {
+      f1 = properFrac(rng); f2 = properFrac(rng);
+      if (f2[1] === f1[1]) continue;
+      d1 = f1[1]; n1 = f1[0]; d2 = f2[1]; n2 = f2[0];
+      fs = n1 * d2 + n2 * d1; fd = d1 * d2;
+    }
+    var N = (w1 * d1 + n1) * d2 + (w2 * d2 + n2) * d1, D = d1 * d2;
+    return P([MX(w1, n1, d1), T(' + '), MX(w2, n2, d2), T(' =')], fracAnswer(N, D),
+      { kind: 'frac', op: '+', n1: w1 * d1 + n1, d1: d1, n2: w2 * d2 + n2, d2: d2, carry: !!carry });
+  }
+  function mixedSub51(borrow, rng) {
+    var f1 = properFrac(rng), f2 = properFrac(rng), guard = 0;
+    while (f2[1] === f1[1] && guard++ < 200) f2 = properFrac(rng);
+    var d1 = f1[1], n1 = f1[0], d2 = f2[1], n2 = f2[0];
+    var w1 = rng.int(2, 6), w2 = rng.int(1, w1 - 1);
+    var fs = n1 * d2 - n2 * d1;
+    guard = 0;
+    while (((fs < 0) !== !!borrow || fs === 0) && guard++ < 800) {
+      f1 = properFrac(rng); f2 = properFrac(rng);
+      if (f2[1] === f1[1]) continue;
+      d1 = f1[1]; n1 = f1[0]; d2 = f2[1]; n2 = f2[0];
+      fs = n1 * d2 - n2 * d1;
+    }
+    var N = (w1 * d1 + n1) * d2 - (w2 * d2 + n2) * d1, D = d1 * d2;
+    return P([MX(w1, n1, d1), T(' - '), MX(w2, n2, d2), T(' =')], fracAnswer(N, D),
+      { kind: 'frac', op: '-', n1: w1 * d1 + n1, d1: d1, n2: w2 * d2 + n2, d2: d2, borrow: !!borrow });
+  }
+  function fracProperSub51(rng) {
+    var f1 = properFrac(rng), f2 = properFrac(rng), guard = 0;
+    while (f2[1] === f1[1] && guard++ < 200) f2 = properFrac(rng);
+    var n1 = f1[0], d1 = f1[1], n2 = f2[0], d2 = f2[1];
+    guard = 0;
+    while (n1 * d2 <= n2 * d1 && guard++ < 500) {
+      f1 = properFrac(rng); f2 = properFrac(rng);
+      if (f2[1] === f1[1]) continue;
+      n1 = f1[0]; d1 = f1[1]; n2 = f2[0]; d2 = f2[1];
+    }
+    var N = n1 * d2 - n2 * d1, D = d1 * d2;
+    return P([F(n1, d1), T(' - '), F(n2, d2), T(' =')], fracAnswer(N, D),
+      { kind: 'frac', op: '-', n1: n1, d1: d1, n2: n2, d2: d2 });
+  }
+
+  /* ================= 초5-2 1. 수의 범위와 어림하기 ================= */
+  function roundIntGen(mode, place) {
+    return function (rng, count) {
+      var out = [];
+      var word = place === 10 ? '십' : (place === 100 ? '백' : '천');
+      var act = mode === 'ceil' ? '올림' : (mode === 'floor' ? '버림' : '반올림');
+      for (var i = 0; i < count; i++) {
+        var lo = place === 1000 ? 1000 : 100;
+        var n = rng.int(lo, 9999);
+        var guard = 0;
+        while (n % place === 0 && guard++ < 100) n = rng.int(lo, 9999);
+        var v = mode === 'ceil' ? Math.ceil(n / place) * place
+          : (mode === 'floor' ? Math.floor(n / place) * place : Math.round(n / place) * place);
+        out.push(P([T(comma(n) + josaEul(n) + ' ' + act + '하여 ' + word + '의 자리까지 나타내면 '), BOX('w'), T('입니다.')],
+          [T(comma(v))], { kind: 'round', n: n, place: place, mode: mode, value: v }));
+      }
+      return out;
+    };
+  }
+  /* 소수 어림하기: k = 남기는 소수 자리 수 (1 → 소수 첫째 자리, 2 → 소수 둘째 자리) */
+  function roundDecGen(mode, k) {
+    return function (rng, count) {
+      var out = [];
+      var p = k + 1;
+      var word = k === 1 ? '소수 첫째' : '소수 둘째';
+      var act = mode === 'ceil' ? '올림' : (mode === 'floor' ? '버림' : '반올림');
+      for (var i = 0; i < count; i++) {
+        var iv = p === 2 ? rng.int(101, 9999) : rng.int(1001, 99999);
+        var factor = pow10(p - k);
+        var guard = 0;
+        while (iv % factor === 0 && guard++ < 100) iv = p === 2 ? rng.int(101, 9999) : rng.int(1001, 99999);
+        var q = mode === 'ceil' ? Math.ceil(iv / factor)
+          : (mode === 'floor' ? Math.floor(iv / factor) : Math.round(iv / factor));
+        var rv = q;
+        out.push(P([T(fmtDecKeep(iv, p) + josaEul(iv) + ' ' + act + '하여 ' + word + ' 자리까지 나타내면 '), BOX('w'), T('입니다.')],
+          [T(fmtDecKeep(rv, k))], { kind: 'decround', iv: iv, p: p, k: k, mode: mode, rv: rv }));
+      }
+      return out;
+    };
+  }
+
+  /* ================= 초5-2 2. 분수의 곱셈 ================= */
+  function fracMulGen(kind, rng) {
+    var f = properFrac(rng), d = f[1], n = f[0], w = rng.int(1, 4), nat = rng.int(2, 9);
+    if (kind === 'proper-nat') {
+      return P([F(n, d), T(' × ' + nat + ' =')], fracAnswer(n * nat, d),
+        { kind: 'frac', op: '×', n1: n, d1: d, n2: nat, d2: 1 });
+    }
+    if (kind === 'mixed-nat') {
+      return P([MX(w, n, d), T(' × ' + nat + ' =')], fracAnswer((w * d + n) * nat, d),
+        { kind: 'frac', op: '×', n1: w * d + n, d1: d, n2: nat, d2: 1 });
+    }
+    if (kind === 'nat-proper') {
+      return P([T(nat + ' × '), F(n, d), T(' =')], fracAnswer(n * nat, d),
+        { kind: 'frac', op: '×', n1: nat, d1: 1, n2: n, d2: d });
+    }
+    if (kind === 'nat-mixed') {
+      return P([T(nat + ' × '), MX(w, n, d), T(' =')], fracAnswer((w * d + n) * nat, d),
+        { kind: 'frac', op: '×', n1: nat, d1: 1, n2: w * d + n, d2: d });
+    }
+    if (kind === 'unit-unit') {
+      var d1 = rng.int(2, 9), d2 = rng.int(2, 9);
+      return P([F(1, d1), T(' × '), F(1, d2), T(' =')], fracAnswer(1, d1 * d2),
+        { kind: 'frac', op: '×', n1: 1, d1: d1, n2: 1, d2: d2 });
+    }
+    if (kind === 'proper-proper') {
+      var g1f = properFrac(rng), g2f = properFrac(rng);
+      var e1 = g1f[1], m1 = g1f[0], e2 = g2f[1], m2 = g2f[0];
+      return P([F(m1, e1), T(' × '), F(m2, e2), T(' =')], fracAnswer(m1 * m2, e1 * e2),
+        { kind: 'frac', op: '×', n1: m1, d1: e1, n2: m2, d2: e2 });
+    }
+    if (kind === 'mixed-mixed') {
+      var h1f = properFrac(rng, 6), h2f = properFrac(rng, 6);
+      var f1 = h1f[1], g1 = h1f[0], f2 = h2f[1], g2 = h2f[0];
+      var h1 = rng.int(1, 3), h2 = rng.int(1, 3);
+      return P([MX(h1, g1, f1), T(' × '), MX(h2, g2, f2), T(' =')], fracAnswer((h1 * f1 + g1) * (h2 * f2 + g2), f1 * f2),
+        { kind: 'frac', op: '×', n1: h1 * f1 + g1, d1: f1, n2: h2 * f2 + g2, d2: f2 });
+    }
+    /* 세 분수의 곱셈 */
+    var t1 = properFrac(rng), t2 = properFrac(rng), t3 = properFrac(rng);
+    var k1 = t1[1], p1 = t1[0], k2 = t2[1], p2 = t2[0], k3 = t3[1], p3 = t3[0];
+    return P([F(p1, k1), T(' × '), F(p2, k2), T(' × '), F(p3, k3), T(' =')],
+      fracAnswer(p1 * p2 * p3, k1 * k2 * k3),
+      { kind: 'frac3', op: '×', n1: p1, d1: k1, n2: p2, d2: k2, n3: p3, d3: k3 });
+  }
+
+  /* ================= 초5-2 4. 소수의 곱셈 ================= */
+  function fracDecCompare(rng) {
+    var pick = rng.int(0, 2);
+    if (pick === 0) { // 크기가 같은 경우도 넣어 '=' 이 나오게 (분모가 2,4,5,10,20,25)
+      var ds = rng.pick([2, 4, 5, 10, 20, 25]);
+      var ns = rng.int(1, ds - 1);
+      var r = reduceFrac(ns, ds), num = r[0], den = r[1];
+      var dp = (den === 2 || den === 5 || den === 10) ? 1 : 2;
+      var di = num * pow10(dp) / den;
+      return P([F(num, den), T(' '), BOX(), T(' ' + fmtDecKeep(di, dp))], [T('=')],
+        { kind: 'fd', n: num, d: den, di: di, dp: dp });
+    }
+    if (pick === 1) { // 둘 다 1보다 작은 수끼리
+      var f = properFrac(rng), dp1 = rng.pick([1, 2]);
+      var di1 = rng.int(1, pow10(dp1) - 1), g1 = 0;
+      while (f[0] * pow10(dp1) === di1 * f[1] && g1++ < 300) di1 = rng.int(1, pow10(dp1) - 1);
+      return P([F(f[0], f[1]), T(' '), BOX(), T(' ' + fmtDecKeep(di1, dp1))],
+        [T(f[0] * pow10(dp1) < di1 * f[1] ? '<' : '>')],
+        { kind: 'fd', n: f[0], d: f[1], di: di1, dp: dp1 });
+    }
+    var f2 = properFrac(rng), w = rng.int(1, 4), dp2 = rng.pick([1, 2]);
+    var di2 = rng.int(pow10(dp2), 10 * pow10(dp2) - 1), g2 = 0;
+    while ((w * f2[1] + f2[0]) * pow10(dp2) === di2 * f2[1] && g2++ < 300) {
+      di2 = rng.int(pow10(dp2), 10 * pow10(dp2) - 1);
+    }
+    return P([MX(w, f2[0], f2[1]), T(' '), BOX(), T(' ' + fmtDecKeep(di2, dp2))],
+      [T((w * f2[1] + f2[0]) * pow10(dp2) < di2 * f2[1] ? '<' : '>')],
+      { kind: 'fd', n: w * f2[1] + f2[0], d: f2[1], di: di2, dp: dp2 });
+  }
+  function decMulGen(kind, vertical) {
+    return function (rng, count) {
+      var out = [];
+      function pickDec(places, small) {
+        var iv = small
+          ? (places === 1 ? rng.int(1, 9) : rng.int(11, 99))
+          : (places === 1 ? rng.int(11, 99) : rng.int(101, 999));
+        if (places >= 1 && iv % 10 === 0) iv += 1;
+        return iv;
+      }
+      for (var i = 0; i < count; i++) {
+        var ai, ap, bi, bp;
+        if (kind === 'lt1-nat') { ap = rng.pick([1, 2]); ai = pickDec(ap, true); bi = rng.int(2, 9); bp = 0; }
+        else if (kind === 'ge1-nat') { ap = rng.pick([1, 2]); ai = pickDec(ap, false); bi = rng.int(2, 9); bp = 0; }
+        else if (kind === 'nat-lt1') { ap = 0; ai = rng.int(2, 9); bp = rng.pick([1, 2]); bi = pickDec(bp, true); }
+        else if (kind === 'nat-ge1') { ap = 0; ai = rng.int(2, 9); bp = rng.pick([1, 2]); bi = pickDec(bp, false); }
+        else if (kind === 'lt1-lt1') { ap = rng.pick([1, 2]); bp = ap === 2 ? 1 : rng.pick([1, 2]); ai = pickDec(ap, true); bi = pickDec(bp, true); }
+        else { ap = rng.pick([1, 2]); bp = ap === 2 ? 1 : rng.pick([1, 2]); ai = pickDec(ap, false); bi = pickDec(bp, false); }
+        var aStr = fmtDecKeep(ai, ap), bStr = fmtDecKeep(bi, bp);
+        var ri = ai * bi, rp = ap + bp, rStr = fmtDec(ri, rp);
+        out.push(P(vertical ? [V(aStr, bStr, '×', 0)] : [T(aStr + ' × ' + bStr + ' =')],
+          vertical ? [V(aStr, bStr, '×', 0, rStr)] : [T(rStr)],
+          { kind: 'dec', ai: ai, ap: ap, bi: bi, bp: bp, op: '×', ri: ri, rp: rp }));
+      }
+      return out;
+    };
+  }
+  function decPointGen(rng) { // 곱의 소수점의 위치
+    var a = rng.int(12, 99), b = rng.int(2, 9), p = a * b;
+    var shift = rng.int(1, 2);
+    var base = shift === 1 ? fmtDec(a, 1) : fmtDec(a, 2);
+    return P([T(a + ' × ' + b + ' = ' + p + '일 때, ' + base + ' × ' + b + ' =')],
+      [T(fmtDec(p, shift))], { kind: 'decshift', a: a, b: b, p: p, shift: shift });
+  }
+
+
   /* ================= 메뉴 정의 ================= */
   var MENU = [];
   function add(o) { MENU.push(o); return o; }
@@ -1102,11 +1854,11 @@ var MathGen = (function () {
 
   /* ---- 영역별: 덧셈과 뺄셈 / 곱셈과 나눗셈 / 시간과 단위 ---- */
   function groupMake(list) {
-    return function (rng, count) {
+    return function (rng, count, seq) {
       var out = [];
       for (var i = 0; i < count; i++) {
-        var f = rng.pick(list);
-        var p = f(rng, 1)[0];
+        var idx = (typeof seq === 'number') ? (seq + i) % list.length : rng.int(0, list.length - 1);
+        var p = list[idx](rng, 1)[0];
         out.push(p);
       }
       return out;
@@ -1213,6 +1965,336 @@ var MathGen = (function () {
         return made;
       }
     });
+  });
+
+  /* ================= 초4·초5 메뉴 ================= */
+  function oneBy(fn) {
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) out.push(fn(rng));
+      return out;
+    };
+  }
+  function addGradeOne(id, label, grade, unit, makeFn) {
+    add({
+      id: id, tab: 'grade', grade: grade, unit: unit, label: label,
+      title: '초' + grade + ' ' + unit, subtitle: label, make: makeFn
+    });
+  }
+  function addGradePair(idBase, label, grade, unit, maker) {
+    ['v', 'h'].forEach(function (w) {
+      add({
+        id: idBase + '-' + w, tab: 'grade', grade: grade, unit: unit,
+        badge: w === 'v' ? '세로셈' : '가로셈', label: label,
+        title: '초' + grade + ' ' + unit,
+        subtitle: label + ' · ' + (w === 'v' ? '세로셈' : '가로셈'),
+        make: maker(w === 'v')
+      });
+    });
+  }
+
+  /* ---- 초4-1 3. 곱셈과 나눗셈 ---- */
+  var U3_41 = '3. 곱셈과 나눗셈';
+  addGradePair('m41c-mul-tens', '1) 세자리 수 × 몇십', '4-1', U3_41, mul3xTensGen);
+  addGradePair('m41c-mul-2x2', '2) 세자리 수 × 두자리 수', '4-1', U3_41, mul3x2Gen);
+  addGradePair('m41c-div-tens', '3) 몇십으로 나누기', '4-1', U3_41, function (v) { return divBy2Gen(v, 'tens'); });
+  addGradePair('m41c-div-tensone', '4) 몇십몇으로 나누기', '4-1', U3_41, function (v) { return divBy2Gen(v, 'tensone'); });
+  addGradePair('m41c-div-q1', '5) 세자리 수 ÷ 두자리 수 (몫이 한자리)', '4-1', U3_41, function (v) { return divBy2Gen(v, 'q1'); });
+  addGradePair('m41c-div-q2', '6) 세자리 수 ÷ 두자리 수 (몫이 두자리)', '4-1', U3_41, function (v) { return divBy2Gen(v, 'q2'); });
+
+  /* ---- 초4-2 1. 분수의 덧셈과 뺄셈 ---- */
+  var U1_42 = '1. 분수의 덧셈과 뺄셈', U3_42 = '3. 소수의 덧셈과 뺄셈';
+  addGradeOne('m42a-frac-add', '1) 분수의 덧셈', '4-2', U1_42, oneBy(function (r) { return sameDenomProper('+', r); }));
+  addGradeOne('m42a-frac-sub', '2) 분수의 뺄셈', '4-2', U1_42, oneBy(function (r) { return sameDenomProper('-', r); }));
+  addGradeOne('m42a-mixed-add', '3) 분모가 같은 대분수의 덧셈', '4-2', U1_42, oneBy(function (r) { return sameDenomMixed('+', r.next() < 0.5, r); }));
+  addGradeOne('m42a-mixed-sub', '4) 분모가 같은 대분수의 뺄셈', '4-2', U1_42, oneBy(function (r) { return sameDenomMixed('-', r.next() < 0.5, r); }));
+  addGradeOne('m42a-nat-mixed-sub', '5) 자연수 - 대분수', '4-2', U1_42, oneBy(naturalMinusMixed));
+
+  /* ---- 초4-2 3. 소수의 덧셈과 뺄셈 ---- */
+  addGradeOne('m42c-dec-read', '1) 소수 알아보기', '4-2', U3_42, oneBy(decPlaceRead));
+  addGradeOne('m42c-dec-compare', '2) 소수의 크기 비교', '4-2', U3_42, oneBy(decCompare42));
+  addGradeOne('m42c-dec-rel', '3) 소수 사이의 관계', '4-2', U3_42, oneBy(decRelation42));
+  addGradePair('m42c-dec-add1', '4) 소수 한 자리 수의 덧셈', '4-2', U3_42, function (v) { return decAddSubGen('+', 1, 1, v); });
+  addGradePair('m42c-dec-sub1', '5) 소수 한 자리 수의 뺄셈', '4-2', U3_42, function (v) { return decAddSubGen('-', 1, 1, v); });
+  addGradePair('m42c-dec-add2', '6) 소수 두 자리 수의 덧셈', '4-2', U3_42, function (v) { return decAddSubGen('+', 2, 'mix', v); });
+  addGradePair('m42c-dec-sub2', '7) 소수 두 자리 수의 뺄셈', '4-2', U3_42, function (v) { return decAddSubGen('-', 2, 'mix', v); });
+
+  /* ---- 초5-1 1. 자연수의 혼합계산 ---- */
+  var U1_51 = '1. 자연수의 혼합계산', U2_51 = '2. 약수와 배수',
+    U4_51 = '4. 약분과 통분', U5_51 = '5. 분수의 덧셈과 뺄셈';
+  var MIX_LABELS = [
+    '1) 덧셈과 뺄셈이 섞여 있는 식 (세 수의 계산)',
+    '2) 덧셈과 뺄셈이 섞여 있는 식 (네 수의 계산)',
+    '3) 곱셈과 나눗셈이 섞여 있는 식 (세 수의 계산)',
+    '4) 곱셈과 나눗셈이 섞여 있는 식 (네 수의 계산)',
+    '5) 덧셈과 뺄셈, 곱셈이 섞여 있는 식',
+    '6) 덧셈과 뺄셈, 나눗셈이 섞여 있는 식 (세 수의 계산)',
+    '7) 덧셈과 뺄셈, 나눗셈이 섞여 있는 식 (네 수의 계산)',
+    '8) ( )가 있는 식 (세 수의 계산)',
+    '9) ( )가 있는 식 (네 수의 계산)',
+    '10) 덧셈, 뺄셈, 곱셈, 나눗셈이 섞여 있는 식 (다섯 수의 계산)',
+    '11) ( ), { }가 있는 식 (다섯 수의 계산)',
+    '12) ( ), { }가 있는 식 (여섯 수 이상의 계산)'
+  ];
+  MIX_LABELS.forEach(function (label, i) {
+    var id = 'm51a-mix' + (i + 1 < 10 ? '0' : '') + (i + 1);
+    add({
+      id: id, tab: 'grade', grade: '5-1', unit: U1_51, label: label,
+      title: '초5-1 ' + U1_51, subtitle: label, make: exprGen(MIX_BUILDERS[i])
+    });
+    add({
+      id: 'area-' + id, tab: 'area', area: '혼합계산', label: label,
+      title: '초5-1 ' + U1_51, subtitle: label, genId: id
+    });
+  });
+  add({
+    id: 'area-mix51-all', tab: 'area', area: '혼합계산', label: '초5 혼합계산 종합 (12유형 섞어서)',
+    title: '초5-1 ' + U1_51, subtitle: '초5 혼합계산 종합',
+    make: groupMake([exprGen(MIX_BUILDERS[0]), exprGen(MIX_BUILDERS[1]), exprGen(MIX_BUILDERS[2]),
+      exprGen(MIX_BUILDERS[3]), exprGen(MIX_BUILDERS[4]), exprGen(MIX_BUILDERS[5]),
+      exprGen(MIX_BUILDERS[6]), exprGen(MIX_BUILDERS[7]), exprGen(MIX_BUILDERS[8]),
+      exprGen(MIX_BUILDERS[9]), exprGen(MIX_BUILDERS[10]), exprGen(MIX_BUILDERS[11])])
+  });
+
+  /* ---- 초5-1 2. 약수와 배수 ---- */
+  addGradeOne('m51b-divisors', '1) 약수 구하기', '5-1', U2_51, oneBy(divisorsGen));
+  addGradeOne('m51b-multiples', '2) 배수 구하기', '5-1', U2_51, oneBy(multiplesGen));
+  addGradeOne('m51b-common-divisors', '3) 두 수의 공약수 구하기', '5-1', U2_51, oneBy(commonDivisorsGen));
+  addGradeOne('m51b-gcd', '4) 공약수로 나누어서 최대공약수 구하기', '5-1', U2_51, oneBy(gcdGen));
+  addGradeOne('m51b-common-multiples', '5) 두 수의 공배수 구하기', '5-1', U2_51, oneBy(commonMultiplesGen));
+  addGradeOne('m51b-lcm', '6) 공약수를 이용하여 최소 공배수 구하기', '5-1', U2_51, oneBy(lcmGen));
+
+  /* ---- 초5-1 4. 약분과 통분 ---- */
+  addGradeOne('m51d-equiv3', '1) 크기가 같은 분수 3개씩 만들기', '5-1', U4_51, oneBy(equivFracGen));
+  addGradeOne('m51d-reduce', '2) 약분하여 기약분수로 만들기', '5-1', U4_51, oneBy(reduceFracGen));
+  addGradeOne('m51d-common-denom', '3) 분수의 통분', '5-1', U4_51, oneBy(commonDenomGen));
+  addGradeOne('m51d-frac-compare', '4) 분수의 크기 비교', '5-1', U4_51, oneBy(fracCompare51));
+
+  /* ---- 초5-1 5. 분수의 덧셈과 뺄셈 ---- */
+  addGradeOne('m51e-add-proper', '1) 진분수 + 진분수', '5-1', U5_51, oneBy(fracProperAdd51));
+  addGradeOne('m51e-add-mixed-nocarry', '2) 대분수 + 대분수 (받아올림 없음)', '5-1', U5_51, oneBy(function (r) { return mixedAdd51(false, r); }));
+  addGradeOne('m51e-add-mixed-carry', '3) 대분수 + 대분수 (받아올림 있음)', '5-1', U5_51, oneBy(function (r) { return mixedAdd51(true, r); }));
+  addGradeOne('m51e-sub-proper', '4) 진분수 - 진분수', '5-1', U5_51, oneBy(fracProperSub51));
+  addGradeOne('m51e-sub-mixed-noborrow', '5) 대분수 - 대분수 (받아내림 없음)', '5-1', U5_51, oneBy(function (r) { return mixedSub51(false, r); }));
+  addGradeOne('m51e-sub-mixed-borrow', '6) 대분수 - 대분수 (받아내림 있음)', '5-1', U5_51, oneBy(function (r) { return mixedSub51(true, r); }));
+
+  /* ---- 초5-2 1. 수의 범위와 어림하기 ---- */
+  var U1_52 = '1. 수의 범위와 어림하기', U2_52 = '2. 분수의 곱셈', U4_52 = '4. 소수의 곱셈',
+    UX_52 = '보충학습 · 어림하기(소수)';
+  [['ceil', '올림'], ['floor', '버림'], ['round', '반올림']].forEach(function (m) {
+    [10, 100, 1000].forEach(function (place, pi) {
+      var word = place === 10 ? '십' : (place === 100 ? '백' : '천');
+      var idx = ['ceil', 'floor', 'round'].indexOf(m[0]) * 3 + pi + 1;
+      var label = idx + ') ' + m[1] + '하여 ' + word + '의 자리까지 나타내면';
+      var id = 'm52a-' + m[0] + '-' + place;
+      add({ id: id, tab: 'grade', grade: '5-2', unit: U1_52, label: label,
+        title: '초5-2 ' + U1_52, subtitle: label, make: roundIntGen(m[0], place) });
+      add({ id: 'area-' + id, tab: 'area', area: '어림하기', label: label,
+        title: '초5-2 ' + U1_52, subtitle: label, genId: id });
+    });
+  });
+  [['ceil', '올림'], ['floor', '버림'], ['round', '반올림']].forEach(function (m, mi) {
+    [1, 2].forEach(function (k, ki) {
+      var word = k === 1 ? '소수 첫째' : '소수 둘째';
+      var idx = mi * 2 + ki + 1;
+      var label = idx + ') ' + m[1] + '하여 ' + word + ' 자리까지 나타내면';
+      var id = 'm52x-' + m[0] + '-dec' + k;
+      add({ id: id, tab: 'grade', grade: '5-2', unit: UX_52, label: label,
+        title: '초5-2 ' + UX_52, subtitle: label, make: roundDecGen(m[0], k) });
+      add({ id: 'area-' + id, tab: 'area', area: '어림하기', label: label,
+        title: '초5-2 ' + UX_52, subtitle: label, genId: id });
+    });
+  });
+  add({
+    id: 'area-round-all', tab: 'area', area: '어림하기', label: '초5 어림하기 종합 (올림·버림·반올림)',
+    title: '초5-2 ' + U1_52, subtitle: '초5 어림하기 종합',
+    make: groupMake([roundIntGen('ceil', 10), roundIntGen('floor', 100), roundIntGen('round', 1000),
+      roundIntGen('ceil', 1000), roundIntGen('floor', 10), roundIntGen('round', 100)])
+  });
+  add({
+    id: 'area-round-dec-all', tab: 'area', area: '어림하기', label: '초5 어림하기 종합 (소수)',
+    title: '초5-2 ' + UX_52, subtitle: '초5 어림하기 종합 (소수)',
+    make: groupMake([roundDecGen('ceil', 1), roundDecGen('floor', 2), roundDecGen('round', 1), roundDecGen('round', 2)])
+  });
+
+  /* ---- 초5-2 2. 분수의 곱셈 ---- */
+  [['proper-nat', '1) 진분수 × 자연수'], ['mixed-nat', '2) 대분수 × 자연수'],
+    ['nat-proper', '3) 자연수 × 진분수'], ['nat-mixed', '4) 자연수 × 대분수'],
+    ['unit-unit', '5) 단위분수 × 단위분수'], ['proper-proper', '6) 진분수 × 진분수'],
+    ['mixed-mixed', '7) 대분수 × 대분수'], ['three', '8) 세 분수의 곱셈']].forEach(function (c) {
+    var id = 'm52b-' + c[0];
+    add({ id: id, tab: 'grade', grade: '5-2', unit: U2_52, label: c[1],
+      title: '초5-2 ' + U2_52, subtitle: c[1], make: oneBy(function (r) { return fracMulGen(c[0], r); }) });
+    add({ id: 'area-' + id, tab: 'area', area: '분수와 소수', label: '초5 ' + c[1],
+      title: '초5-2 ' + U2_52, subtitle: c[1], genId: id });
+  });
+
+  /* ---- 초5-2 4. 소수의 곱셈 ---- */
+  addGradeOne('m52d-frac-dec-compare', '1) 분수와 소수의 크기 비교하기', '5-2', U4_52, oneBy(fracDecCompare));
+  addGradeOne('m52d-lt1-nat', '2) (1 미만의 소수) × (자연수)', '5-2', U4_52, decMulGen('lt1-nat', false));
+  addGradePair('m52d-ge1-nat', '3) (1 이상의 소수) × (자연수)', '5-2', U4_52, function (v) { return decMulGen('ge1-nat', v); });
+  addGradeOne('m52d-nat-lt1', '4) (자연수) × (1 미만의 소수)', '5-2', U4_52, decMulGen('nat-lt1', false));
+  addGradePair('m52d-nat-ge1', '5) (자연수) × (1 이상의 소수)', '5-2', U4_52, function (v) { return decMulGen('nat-ge1', v); });
+  addGradePair('m52d-lt1-lt1', '6) (1 미만의 소수) × (1 미만의 소수)', '5-2', U4_52, function (v) { return decMulGen('lt1-lt1', v); });
+  addGradePair('m52d-ge1-ge1', '7) (1 이상의 소수) × (1 이상의 소수)', '5-2', U4_52, function (v) { return decMulGen('ge1-ge1', v); });
+  addGradeOne('m52d-point', '8) 곱의 소수점의 위치 - 계산하기', '5-2', U4_52, oneBy(decPointGen));
+
+  /* ---- 영역별: 초4·초5 보태기 ---- */
+  add({ id: 'area-mul41-total', tab: 'area', area: '곱셈과 나눗셈', label: '초4 곱셈 종합 (세자리×몇십, 세자리×두자리)', title: '초4 보충학습', subtitle: '초4 곱셈 종합', make: groupMake([mul3xTensGen(false), mul3x2Gen(false)]) });
+  add({ id: 'area-div41-total', tab: 'area', area: '곱셈과 나눗셈', label: '초4 나눗셈 종합 (몇십·몇십몇으로 나누기)', title: '초4 보충학습', subtitle: '초4 나눗셈 종합', make: groupMake([divBy2Gen(false, 'tens'), divBy2Gen(false, 'tensone'), divBy2Gen(false, 'q1'), divBy2Gen(false, 'q2')]) });
+  add({ id: 'area-frac42-total', tab: 'area', area: '분수와 소수', label: '초4 분수 덧셈·뺄셈 (분모가 같은 분수)', title: '초4 보충학습', subtitle: '초4 분수 덧셈·뺄셈', make: groupMake([oneBy(function (r) { return sameDenomProper('+', r); }), oneBy(function (r) { return sameDenomProper('-', r); }), oneBy(function (r) { return sameDenomMixed('+', false, r); }), oneBy(function (r) { return sameDenomMixed('-', true, r); }), oneBy(naturalMinusMixed)]) });
+  add({ id: 'area-dec42-total', tab: 'area', area: '분수와 소수', label: '초4 소수 덧셈·뺄셈 (한·두 자리)', title: '초4 보충학습', subtitle: '초4 소수 덧셈·뺄셈', make: groupMake([decAddSubGen('+', 1, 1, false), decAddSubGen('-', 1, 1, false), decAddSubGen('+', 2, 'mix', false), decAddSubGen('-', 2, 'mix', false)]) });
+  add({ id: 'area-frac51-total', tab: 'area', area: '분수와 소수', label: '초5 분수 덧셈·뺄셈 (분모가 다른 분수)', title: '초5 보충학습', subtitle: '초5 분수 덧셈·뺄셈', make: groupMake([oneBy(fracProperAdd51), oneBy(function (r) { return mixedAdd51(false, r); }), oneBy(function (r) { return mixedAdd51(true, r); }), oneBy(fracProperSub51), oneBy(function (r) { return mixedSub51(true, r); })]) });
+  add({ id: 'area-fracmul52-total', tab: 'area', area: '분수와 소수', label: '초5 분수 곱셈 종합', title: '초5 보충학습', subtitle: '초5 분수 곱셈 종합', make: groupMake([oneBy(function (r) { return fracMulGen('proper-nat', r); }), oneBy(function (r) { return fracMulGen('proper-proper', r); }), oneBy(function (r) { return fracMulGen('mixed-mixed', r); }), oneBy(function (r) { return fracMulGen('three', r); })]) });
+  add({ id: 'area-decmul52-total', tab: 'area', area: '분수와 소수', label: '초5 소수 곱셈 종합', title: '초5 보충학습', subtitle: '초5 소수 곱셈 종합', make: groupMake([decMulGen('ge1-nat', false), decMulGen('nat-ge1', false), decMulGen('lt1-lt1', false), decMulGen('ge1-ge1', false)]) });
+
+
+  /* ---- 진단테스트: 초4·초5 ---- */
+  function diagMake(sections) {
+    return function (rng) {
+      var out = [], seen = {};
+      sections.forEach(function (sec, si) {
+        var want = sec[2], made = [], guard = 0;
+        while (made.length < want && guard++ < want * 80) {
+          var batch = sec[1](rng, 1, made.length + guard);
+          if (!batch || !batch.length) continue;
+          var p = batch[0];
+          var key = JSON.stringify(p.tokens);
+          if (seen[key]) continue;
+          seen[key] = 1;
+          p.section = si;
+          made.push(p);
+        }
+        out = out.concat(made);
+      });
+      return out;
+    };
+  }
+  var MIX_ALL = [exprGen(MIX_BUILDERS[0]), exprGen(MIX_BUILDERS[1]), exprGen(MIX_BUILDERS[2]),
+    exprGen(MIX_BUILDERS[3]), exprGen(MIX_BUILDERS[4]), exprGen(MIX_BUILDERS[5]),
+    exprGen(MIX_BUILDERS[6]), exprGen(MIX_BUILDERS[7]), exprGen(MIX_BUILDERS[8]),
+    exprGen(MIX_BUILDERS[9]), exprGen(MIX_BUILDERS[10]), exprGen(MIX_BUILDERS[11])];
+  var ROUND_ALL = [roundIntGen('ceil', 10), roundIntGen('floor', 100), roundIntGen('round', 1000),
+    roundIntGen('ceil', 1000), roundIntGen('floor', 10), roundIntGen('round', 100),
+    roundDecGen('ceil', 1), roundDecGen('floor', 2), roundDecGen('round', 1)];
+  var FRACMUL_ALL = [oneBy(function (r) { return fracMulGen('proper-nat', r); }),
+    oneBy(function (r) { return fracMulGen('mixed-nat', r); }),
+    oneBy(function (r) { return fracMulGen('nat-proper', r); }),
+    oneBy(function (r) { return fracMulGen('nat-mixed', r); }),
+    oneBy(function (r) { return fracMulGen('unit-unit', r); }),
+    oneBy(function (r) { return fracMulGen('proper-proper', r); }),
+    oneBy(function (r) { return fracMulGen('mixed-mixed', r); }),
+    oneBy(function (r) { return fracMulGen('three', r); })];
+
+  add({
+    id: 'diag-41-total', tab: 'diag', grade: '4-1', label: '초4 1학기 전체', kind: 'diag',
+    title: '초4-1 전체 진단테스트', subtitle: '초등4학년 1학기 전체', fixedCount: 32, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc'], ['나눗셈의 몫과 나머지를 구하시오.', 'div']],
+    make: diagMake([
+      ['곱셈', groupMake([mul3xTensGen(false), mul3x2Gen(false)]), 16],
+      ['나눗셈', groupMake([divBy2Gen(false, 'tens'), divBy2Gen(false, 'tensone'), divBy2Gen(false, 'q1'), divBy2Gen(false, 'q2')]), 16]
+    ])
+  });
+  add({
+    id: 'diag-41-3', tab: 'diag', grade: '4-1', label: '3. 곱셈과 나눗셈', kind: 'diag',
+    title: '초4-1 3. 곱셈과 나눗셈', subtitle: '초등4학년 1학기 3. 곱셈과 나눗셈', fixedCount: 20, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc']],
+    make: diagMake([['', groupMake([mul3xTensGen(false), mul3x2Gen(false), divBy2Gen(false, 'tens'), divBy2Gen(false, 'tensone'), divBy2Gen(false, 'q1'), divBy2Gen(false, 'q2')]), 20]])
+  });
+
+  add({
+    id: 'diag-42-total', tab: 'diag', grade: '4-2', label: '초4 2학기 전체', kind: 'diag',
+    title: '초4-2 전체 진단테스트', subtitle: '초등4학년 2학기 전체', fixedCount: 32, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc'], ['다음 물음에 답하시오.', 'q']],
+    make: diagMake([
+      ['분수', groupMake([oneBy(function (r) { return sameDenomProper('+', r); }), oneBy(function (r) { return sameDenomProper('-', r); }), oneBy(function (r) { return sameDenomMixed('+', true, r); }), oneBy(function (r) { return sameDenomMixed('-', true, r); }), oneBy(naturalMinusMixed)]), 16],
+      ['소수', groupMake([oneBy(decPlaceRead), oneBy(decCompare42), oneBy(decRelation42), decAddSubGen('+', 1, 1, false), decAddSubGen('-', 1, 1, false), decAddSubGen('+', 2, 'mix', false), decAddSubGen('-', 2, 'mix', false)]), 16]
+    ])
+  });
+  add({
+    id: 'diag-42-1', tab: 'diag', grade: '4-2', label: '1. 분수의 덧셈과 뺄셈', kind: 'diag',
+    title: '초4-2 1. 분수의 덧셈과 뺄셈', subtitle: '초등4학년 2학기 1. 분수의 덧셈과 뺄셈', fixedCount: 20, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc']],
+    make: diagMake([['', groupMake([oneBy(function (r) { return sameDenomProper('+', r); }), oneBy(function (r) { return sameDenomProper('-', r); }), oneBy(function (r) { return sameDenomMixed('+', false, r); }), oneBy(function (r) { return sameDenomMixed('+', true, r); }), oneBy(function (r) { return sameDenomMixed('-', false, r); }), oneBy(function (r) { return sameDenomMixed('-', true, r); }), oneBy(naturalMinusMixed)]), 20]])
+  });
+  add({
+    id: 'diag-42-3', tab: 'diag', grade: '4-2', label: '3. 소수의 덧셈과 뺄셈', kind: 'diag',
+    title: '초4-2 3. 소수의 덧셈과 뺄셈', subtitle: '초등4학년 2학기 3. 소수의 덧셈과 뺄셈', fixedCount: 20, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc']],
+    make: diagMake([['', groupMake([decAddSubGen('+', 1, 1, false), decAddSubGen('-', 1, 1, false), decAddSubGen('+', 2, 'mix', false), decAddSubGen('-', 2, 'mix', false)]), 20]])
+  });
+
+  add({
+    id: 'diag-51-total', tab: 'diag', grade: '5-1', label: '초5 1학기 전체', kind: 'diag',
+    title: '초5-1 전체 진단테스트', subtitle: '초등5학년 1학기 전체', fixedCount: 32, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc'], ['다음 물음에 답하시오.', 'q'],
+      ['약분하여 기약분수로 나타내거나 통분하시오.', 'q'], ['다음을 계산하시오.', 'calc']],
+    make: diagMake([
+      ['혼합계산', groupMake(MIX_ALL), 10],
+      ['약수와 배수', groupMake([oneBy(divisorsGen), oneBy(multiplesGen), oneBy(commonDivisorsGen), oneBy(gcdGen), oneBy(commonMultiplesGen), oneBy(lcmGen)]), 8],
+      ['약분과 통분', groupMake([oneBy(equivFracGen), oneBy(reduceFracGen), oneBy(commonDenomGen), oneBy(fracCompare51)]), 6],
+      ['분수의 덧셈과 뺄셈', groupMake([oneBy(fracProperAdd51), oneBy(function (r) { return mixedAdd51(true, r); }), oneBy(fracProperSub51), oneBy(function (r) { return mixedSub51(true, r); })]), 8]
+    ])
+  });
+  add({
+    id: 'diag-51-1', tab: 'diag', grade: '5-1', label: '1. 자연수의 혼합계산', kind: 'diag',
+    title: '초5-1 1. 자연수의 혼합계산', subtitle: '초등5학년 1학기 1. 자연수의 혼합계산', fixedCount: 20, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc']], make: diagMake([['', groupMake(MIX_ALL), 20]])
+  });
+  add({
+    id: 'diag-51-2', tab: 'diag', grade: '5-1', label: '2. 약수와 배수', kind: 'diag',
+    title: '초5-1 2. 약수와 배수', subtitle: '초등5학년 1학기 2. 약수와 배수', fixedCount: 20, layout: 'cols1',
+    sections: [['다음 물음에 답하시오.', 'q']],
+    make: diagMake([['', groupMake([oneBy(divisorsGen), oneBy(multiplesGen), oneBy(commonDivisorsGen), oneBy(gcdGen), oneBy(commonMultiplesGen), oneBy(lcmGen)]), 20]])
+  });
+  add({
+    id: 'diag-51-4', tab: 'diag', grade: '5-1', label: '4. 약분과 통분', kind: 'diag',
+    title: '초5-1 4. 약분과 통분', subtitle: '초등5학년 1학기 4. 약분과 통분', fixedCount: 20, layout: 'cols1',
+    sections: [['다음 물음에 답하시오.', 'q']],
+    make: diagMake([['', groupMake([oneBy(equivFracGen), oneBy(reduceFracGen), oneBy(commonDenomGen), oneBy(fracCompare51)]), 20]])
+  });
+  add({
+    id: 'diag-51-5', tab: 'diag', grade: '5-1', label: '5. 분수의 덧셈과 뺄셈', kind: 'diag',
+    title: '초5-1 5. 분수의 덧셈과 뺄셈', subtitle: '초등5학년 1학기 5. 분수의 덧셈과 뺄셈', fixedCount: 20, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc']],
+    make: diagMake([['', groupMake([oneBy(fracProperAdd51), oneBy(function (r) { return mixedAdd51(false, r); }), oneBy(function (r) { return mixedAdd51(true, r); }), oneBy(fracProperSub51), oneBy(function (r) { return mixedSub51(false, r); }), oneBy(function (r) { return mixedSub51(true, r); })]), 20]])
+  });
+
+  add({
+    id: 'diag-52-total', tab: 'diag', grade: '5-2', label: '초5 2학기 전체', kind: 'diag',
+    title: '초5-2 전체 진단테스트', subtitle: '초등5학년 2학기 전체', fixedCount: 32, layout: 'cols1',
+    sections: [['다음 물음에 답하시오.', 'q'], ['다음을 계산하시오.', 'calc'], ['다음을 계산하시오.', 'calc']],
+    make: diagMake([
+      ['어림하기', groupMake(ROUND_ALL), 9],
+      ['분수의 곱셈', groupMake(FRACMUL_ALL), 10],
+      ['소수의 곱셈', groupMake([oneBy(fracDecCompare), decMulGen('lt1-nat', false), decMulGen('ge1-nat', false), decMulGen('nat-ge1', false), decMulGen('lt1-lt1', false), decMulGen('ge1-ge1', false), oneBy(decPointGen)]), 13]
+    ])
+  });
+  add({
+    id: 'diag-52-1', tab: 'diag', grade: '5-2', label: '1. 수의 범위와 어림하기', kind: 'diag',
+    title: '초5-2 1. 수의 범위와 어림하기', subtitle: '초등5학년 2학기 1. 수의 범위와 어림하기', fixedCount: 20, layout: 'cols1',
+    sections: [['다음 물음에 답하시오.', 'q']],
+    make: diagMake([['', groupMake(ROUND_ALL.concat([roundIntGen('floor', 10), roundIntGen('ceil', 100), roundDecGen('round', 2)])), 20]])
+  });
+  add({
+    id: 'diag-52-2', tab: 'diag', grade: '5-2', label: '2. 분수의 곱셈', kind: 'diag',
+    title: '초5-2 2. 분수의 곱셈', subtitle: '초등5학년 2학기 2. 분수의 곱셈', fixedCount: 20, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc']], make: diagMake([['', groupMake(FRACMUL_ALL), 20]])
+  });
+  add({
+    id: 'diag-52-4', tab: 'diag', grade: '5-2', label: '4. 소수의 곱셈', kind: 'diag',
+    title: '초5-2 4. 소수의 곱셈', subtitle: '초등5학년 2학기 4. 소수의 곱셈', fixedCount: 20, layout: 'cols1',
+    sections: [['다음을 계산하시오.', 'calc']],
+    make: diagMake([['', groupMake([oneBy(fracDecCompare), decMulGen('lt1-nat', false), decMulGen('ge1-nat', false), decMulGen('nat-ge1', false), decMulGen('lt1-lt1', false), decMulGen('ge1-ge1', false), oneBy(decPointGen)]), 20]])
+  });
+
+  /* 긴 문장형·식 문제는 한 줄에 하나씩 놓는다 */
+  var COLS1_IDS = ['m51a-', 'area-m51a-', 'm51b-', 'm51d-', 'm52a-', 'm52x-',
+    'area-m52a-', 'area-m52x-', 'area-mix51-all', 'area-round-all', 'area-round-dec-all'];
+  MENU.forEach(function (m) {
+    for (var i = 0; i < COLS1_IDS.length; i++) {
+      if (m.id.indexOf(COLS1_IDS[i]) === 0) { m.layout = 'cols1'; break; }
+    }
   });
 
   /* ================= 실행 ================= */

@@ -223,6 +223,15 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 .dv-n { grid-row: 2; grid-column: 2; border-top: 1.4px solid #2b2d33; padding: 1px 0 0 .4em;
   letter-spacing: .08em; font-weight: 600; }
 
+/* 소수 덧셈·뺄셈 세로셈: 소수점 자리를 맞춰 쓴다 */
+.dvert { display: inline-grid; justify-items: center; align-items: baseline;
+  font-variant-numeric: tabular-nums; line-height: 1.24; margin: .12em 0 .1em .2em; vertical-align: middle; }
+.dvert .dg { font-style: normal; font-weight: 600; }
+.dvert .dop { font-weight: 600; }
+.dvert .dot { padding: 0 .02em; }
+.dvert .dans { color: var(--accent); min-height: 1.3em; }
+.dvert .drule { grid-column: 1 / -1; border-top: 1.5px solid #2b2d33; width: 100%; height: 0; margin: .14em 0; }
+
 /* 시간·들이·무게 세로셈 */
 .tvert { display: inline-flex; flex-direction: column; align-items: stretch; margin: .15em 0;
   font-variant-numeric: tabular-nums; }
@@ -392,6 +401,7 @@ table.g10 th.op { width: 2.2em; font-size: 15px; }
 
   .vert { line-height: 1.2; font-size: 12pt; }
   .vert .num { letter-spacing: .1em; }
+  .dvert { line-height: 1.18; font-size: 11pt; }
   .tvert { }
   .tv-head b { font-size: 7pt; }
 

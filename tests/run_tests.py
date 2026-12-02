@@ -10,7 +10,9 @@
 import json
 import os
 import random
+import re
 import sys
+from fractions import Fraction
 
 import numpy as np
 import quickjs
@@ -132,6 +134,8 @@ def validate(type_id, sheet, problems):
                 check(tok.get("res") in (None, ""), "%s: 문제지에 시간/들이 답이 찍힘 %r" % (type_id, s))
             elif tok["k"] == "dv":
                 check(tok.get("q") in (None, ""), "%s: 문제지에 나눗셈 몫이 찍힘 %r" % (type_id, s))
+            elif tok["k"] == "vd":
+                check(tok.get("ans") in (None, ""), "%s: 문제지에 소수 세로셈 답이 찍힘 %r" % (type_id, s))
         if meta:
             check(len(p.get("answer") or []) > 0, "%s: 정답 없음 %r" % (type_id, s))
 
@@ -158,6 +162,9 @@ def validate(type_id, sheet, problems):
             r = meta.get("r", 0)
             check(b * q + r == n, "%s: 나눗셈 검산 실패 %s" % (type_id, s))
             check(0 <= r < b, "%s: 나머지 범위 오류 %s" % (type_id, s))
+
+    for p in problems:
+        validate_45(type_id, p)
 
     # 유형별 세부 조건
     def all_meta(key):
@@ -204,7 +211,7 @@ def validate(type_id, sheet, problems):
                 has = True
             check(has == is_carry, "%s: 올림 유무 불일치 %r" % (type_id, problem_text(p)))
 
-    if "div" in type_id and ("-norem" in type_id or "-rem" in type_id or "div-tens" in type_id):
+    if type_id.startswith("m32b-div-") and ("-norem" in type_id or "-rem" in type_id or "div-tens" in type_id):
         rem = "-rem" in type_id
         for p in problems:
             r = p["meta"].get("r", 0)
@@ -345,6 +352,286 @@ def validate(type_id, sheet, problems):
                 check(sorted(cols) == list(range(10)) and sorted(rows) == list(range(10)), "곱셈 격자 숫자 오류")
 
 
+# ---------------------------------------------------------------- 초4·초5 검사
+def _fmt_keep(iv, k):
+    s = str(iv)
+    while len(s) <= k:
+        s = "0" + s
+    return s if k <= 0 else s[:-k] + "." + s[-k:]
+
+
+def _fmt_dec(iv, places):
+    s = _fmt_keep(iv, places)
+    if places > 0:
+        s = s.rstrip("0").rstrip(".")
+    return s
+
+
+def _tok_text(p):
+    out = []
+    for t in p.get("tokens") or []:
+        k = t["k"]
+        if k == "t":
+            out.append(t["v"])
+        elif k == "f":
+            out.append("%d/%d" % (t["n"], t["d"]))
+        elif k == "mx":
+            out.append("%d %d/%d" % (t["w"], t["n"], t["d"]))
+        elif k == "b":
+            out.append("__")
+        elif k in ("v", "vd"):
+            out.append("[%s %s %s]" % (t["a"], t["op"], t["b"]))
+        elif k == "dv":
+            out.append("[%s)%s]" % (t["d"], t["n"]))
+        elif k == "br":
+            out.append(" / ")
+    return "".join(out)
+
+
+def _ans_text(p):
+    out = []
+    for t in p.get("answer") or []:
+        k = t["k"]
+        if k == "t":
+            out.append(t["v"])
+        elif k == "f":
+            out.append("%d/%d" % (t["n"], t["d"]))
+        elif k == "mx":
+            out.append("%d %d/%d" % (t["w"], t["n"], t["d"]))
+        elif k in ("v", "vd") and t.get("ans") is not None:
+            out.append(t["ans"])
+    return "".join(out).strip()
+
+
+def _ans_value(p):
+    for t in p.get("answer") or []:
+        if t["k"] == "f":
+            return Fraction(t["n"], t["d"])
+        if t["k"] == "mx":
+            return Fraction(t["w"]) + Fraction(t["n"], t["d"])
+        if t["k"] in ("v", "vd") and t.get("ans") is not None:
+            return Fraction(t["ans"])
+    s = _ans_text(p)
+    if not re.match(r"^-?[\d.]+$", s):
+        return None
+    return Fraction(s)
+
+
+def _ans_numden(p):
+    for t in p.get("answer") or []:
+        if t["k"] == "f":
+            return (t["n"], t["d"])
+        if t["k"] == "mx":
+            return (t["w"] * t["d"] + t["n"], t["d"])
+    return None
+
+
+def _eval_ast(a, path=""):
+    if "v" in a:
+        return a["v"]
+    l = _eval_ast(a["l"], path + "L")
+    r = _eval_ast(a["r"], path + "R")
+    op = a["op"]
+    if op == "+":
+        return l + r
+    if op == "-":
+        check(l >= r, "혼합계산: 중간에 음수가 나옴 (%s)" % path)
+        return l - r
+    if op == "×":
+        return l * r
+    check(r != 0 and l % r == 0, "혼합계산: 나누어떨어지지 않음 (%s)" % path)
+    return l // r
+
+
+def _ast_numbers(a):
+    if "v" in a:
+        return [a["v"]]
+    return _ast_numbers(a["l"]) + _ast_numbers(a["r"])
+
+
+def _int_list(text):
+    text = text.strip()
+    if not text:
+        return []
+    return [int(x) for x in re.split(r"\s*,\s*", text)]
+
+
+def validate_45(type_id, p):
+    """초4·초5 유형의 수학적 정확성 검사 (meta 를 다시 계산해 확인)"""
+    meta = p.get("meta") or {}
+    kind = meta.get("kind")
+    s = _tok_text(p)
+
+    if kind in ("frac", "frac3") and not meta.get("noReduce"):
+        # 5학년 문제에 나오는 분수는 기약분수로 적는다 (4학년은 약분을 배우지 않으므로 제외)
+        for t in p.get("tokens") or []:
+            if t["k"] == "f":
+                check(_gcd(t["n"], t["d"]) == 1, "%s: 문제의 분수가 기약분수가 아님 %r" % (type_id, s))
+            elif t["k"] == "mx":
+                check(_gcd(t["n"], t["d"]) == 1, "%s: 문제의 대분수가 기약분수가 아님 %r" % (type_id, s))
+
+    if kind == "frac":
+        a = Fraction(meta["n1"], meta["d1"])
+        b = Fraction(meta["n2"], meta["d2"])
+        want = a + b if meta["op"] == "+" else (a - b if meta["op"] == "-" else a * b)
+        got = _ans_value(p)
+        check(got == want, "%s: 분수 계산 정답 오류 %r (%s vs %s)" % (type_id, s, got, want))
+        check(want >= 0, "%s: 분수 계산 결과가 음수 %r" % (type_id, s))
+        if meta.get("noReduce"):
+            nd = _ans_numden(p)
+            if nd and want.denominator != 1:
+                check(nd[1] == meta["den"], "%s: 약분하지 않아야 하는데 분모가 %d %r" % (type_id, nd[1], s))
+        else:
+            nd = _ans_numden(p)
+            if nd:
+                g = 1
+                x, y = nd
+                while y:
+                    g, x = y, x % y
+                    y = x % g if g else 0
+                check(Fraction(nd[0], nd[1]) == want, "%s: 분수 정답 값 오류 %r" % (type_id, s))
+                num, den = nd
+                check(_gcd(num, den) == 1, "%s: 기약분수가 아님 %r" % (type_id, s))
+
+    if kind == "frac3":
+        want = Fraction(meta["n1"], meta["d1"]) * Fraction(meta["n2"], meta["d2"]) * Fraction(meta["n3"], meta["d3"])
+        check(_ans_value(p) == want, "%s: 세 분수 곱 정답 오류 %r (%s vs %s)" % (type_id, s, _ans_value(p), want))
+        nd = _ans_numden(p)
+        if nd:
+            check(_gcd(nd[0], nd[1]) == 1, "%s: 기약분수가 아님 %r" % (type_id, s))
+
+    if kind == "expr":
+        want = _eval_ast(meta["ast"])
+        check(want == meta["value"], "%s: 식 값과 계산이 다름 %r" % (type_id, s))
+        check(_ans_value(p) == want, "%s: 식 정답 오류 %r" % (type_id, s))
+        text = s.replace("=", " ").replace("×", "*").replace("÷", "//").replace("{", "(").replace("}", ")")
+        try:
+            got2 = eval(text, {"__builtins__": {}}, {})
+        except Exception:
+            got2 = None
+        check(got2 == want, "%s: 인쇄된 식과 값이 다름 %r" % (type_id, s))
+        nums = sorted(int(x) for x in re.findall(r"\d+", s))
+        check(nums == sorted(_ast_numbers(meta["ast"])), "%s: 식의 수가 meta 와 다름 %r" % (type_id, s))
+        check(s.count("(") == s.count(")") and s.count("{") == s.count("}"), "%s: 괄호 짝이 안 맞음 %r" % (type_id, s))
+
+    if kind == "round":
+        n, place, mode = meta["n"], meta["place"], meta["mode"]
+        if mode == "ceil":
+            want = -(-n // place) * place
+        elif mode == "floor":
+            want = (n // place) * place
+        else:
+            want = ((n + place // 2) // place) * place
+        check(want == meta["value"], "%s: 어림한 값이 틀림 %r" % (type_id, s))
+        check(_ans_text(p) == "{:,}".format(want), "%s: 어림 정답 표기 오류 %r (%s)" % (type_id, s, _ans_text(p)))
+
+    if kind == "decround":
+        iv, pl, k, mode = meta["iv"], meta["p"], meta["k"], meta["mode"]
+        factor = 10 ** (pl - k)
+        if mode == "ceil":
+            q = -(-iv // factor)
+        elif mode == "floor":
+            q = iv // factor
+        else:
+            q = (iv + factor // 2) // factor
+        check(q == meta["rv"], "%s: 소수 어림 값이 틀림 %r" % (type_id, s))
+        check(_ans_text(p) == _fmt_keep(q, k), "%s: 소수 어림 정답 표기 오류 %r (%s)" % (type_id, s, _ans_text(p)))
+
+    if kind == "dec":
+        a = Fraction(meta["ai"], 10 ** meta["ap"])
+        b = Fraction(meta["bi"], 10 ** meta["bp"])
+        want = a + b if meta["op"] == "+" else (a - b if meta["op"] == "-" else a * b)
+        check(want >= 0, "%s: 소수 계산 결과가 음수 %r" % (type_id, s))
+        check(_ans_value(p) == want, "%s: 소수 계산 정답 오류 %r (%s vs %s)" % (type_id, s, _ans_value(p), want))
+        check(_ans_text(p) == _fmt_dec(meta["ri"], meta["rp"]), "%s: 소수 정답 표기 오류 %r" % (type_id, s))
+        if meta["op"] == "×":
+            check(meta["rp"] <= 3, "%s: 소수 자리가 너무 많음 %r" % (type_id, s))
+
+    if kind == "decshift":
+        check(meta["a"] * meta["b"] == meta["p"], "%s: 곱셈 값 오류" % type_id)
+        check(_ans_text(p) == _fmt_dec(meta["p"], meta["shift"]), "%s: 소수점 위치 정답 오류 %r" % (type_id, s))
+
+    if kind == "rel":
+        want = Fraction(meta["iv"], 10 ** meta["p"]) * Fraction(str(meta["mult"]))
+        check(_ans_value(p) == want, "%s: 소수 사이의 관계 정답 오류 %r (%s vs %s)" % (type_id, s, _ans_value(p), want))
+
+    if kind in ("divisors", "multiples", "cdiv", "cmul"):
+        nums = _int_list(_ans_text(p))
+        check(nums == sorted(nums), "%s: 작은 수부터가 아님 %r" % (type_id, s))
+        check(nums, "%s: 답이 비어 있음 %r" % (type_id, s))
+        if kind == "divisors":
+            n = meta["n"]
+            check(nums == [i for i in range(1, n + 1) if n % i == 0], "%s: 약수 목록 오류 %r" % (type_id, s))
+        elif kind == "multiples":
+            n, k = meta["n"], meta["k"]
+            check(nums == [n * i for i in range(1, k + 1)], "%s: 배수 목록 오류 %r" % (type_id, s))
+        elif kind == "cdiv":
+            n1, n2 = meta["n1"], meta["n2"]
+            g = _gcd(n1, n2)
+            check(nums == [i for i in range(1, g + 1) if g % i == 0], "%s: 공약수 목록 오류 %r" % (type_id, s))
+        else:
+            a, b = meta["a"], meta["b"]
+            l = a // _gcd(a, b) * b
+            check(nums == [l * i for i in range(1, len(nums) + 1)], "%s: 공배수 목록 오류 %r" % (type_id, s))
+
+    if kind == "gcd":
+        check(_ans_value(p) == _gcd(meta["n1"], meta["n2"]), "%s: 최대공약수 오류 %r" % (type_id, s))
+    if kind == "lcm":
+        a, b = meta["a"], meta["b"]
+        check(_ans_value(p) == a // _gcd(a, b) * b, "%s: 최소공배수 오류 %r" % (type_id, s))
+
+    if kind == "equiv":
+        fr = [Fraction(t["n"], t["d"]) for t in p["answer"] if t["k"] == "f"]
+        want = Fraction(meta["n"], meta["d"])
+        check(len(fr) == 3, "%s: 크기가 같은 분수가 3개가 아님 %r" % (type_id, s))
+        check(all(f == want for f in fr), "%s: 크기가 같은 분수 오류 %r" % (type_id, s))
+
+    if kind == "reduce":
+        nd = _ans_numden(p)
+        want = Fraction(meta["n"], meta["d"])
+        check(_ans_value(p) == want, "%s: 약분 값 오류 %r" % (type_id, s))
+        check(nd and _gcd(nd[0], nd[1]) == 1, "%s: 기약분수가 아님 %r" % (type_id, s))
+        check(want.denominator != meta["d"], "%s: 약분이 되지 않는 분수 %r" % (type_id, s))
+
+    if kind == "cdenom":
+        fr = [Fraction(t["n"], t["d"]) for t in p["answer"] if t["k"] == "f"]
+        dns = [t["d"] for t in p["answer"] if t["k"] == "f"]
+        check(len(fr) == 2, "%s: 통분 답이 두 개가 아님 %r" % (type_id, s))
+        check(fr[0] == Fraction(meta["n1"], meta["d1"]) and fr[1] == Fraction(meta["n2"], meta["d2"]),
+              "%s: 통분 값 오류 %r" % (type_id, s))
+        check(all(d == meta["L"] for d in dns), "%s: 통분 분모가 최소공배수가 아님 %r" % (type_id, s))
+
+    if kind == "fcmp":
+        a = Fraction(meta["n1"], meta["d1"])
+        b = Fraction(meta["n2"], meta["d2"])
+        want = "<" if a < b else ">"
+        check(_ans_text(p) == want, "%s: 분수 크기 비교 오류 %r" % (type_id, s))
+
+    if kind == "dcmp":
+        a = Fraction(meta["ai"], 10 ** meta["ap"])
+        b = Fraction(meta["bi"], 10 ** meta["bp"])
+        want = "<" if a < b else ">"
+        check(_ans_text(p) == want, "%s: 소수 크기 비교 오류 %r" % (type_id, s))
+
+    if kind == "fd":
+        a = Fraction(meta["n"], meta["d"])
+        b = Fraction(meta["di"], 10 ** meta["dp"])
+        want = "=" if a == b else ("<" if a < b else ">")
+        check(_ans_text(p) == want, "%s: 분수·소수 비교 오류 %r (f=%s d=%s)" % (type_id, s, a, b))
+
+    if kind == "decRead":
+        check(_ans_value(p) == Fraction(meta["value"], 100), "%s: 소수 알아보기 오류 %r" % (type_id, s))
+    if kind == "decRead2":
+        check(_ans_value(p) == meta["value"], "%s: 소수 자리 오류 %r" % (type_id, s))
+
+
+def _gcd(a, b):
+    a, b = abs(a), abs(b)
+    while b:
+        a, b = b, a % b
+    return a
+
+
 # ---------------------------------------------------------------- QR 검사
 def decode_qr(matrix, scale=6, quiet=4):
     n = len(matrix)
@@ -410,6 +697,26 @@ def test_render(ctx):
     v = ctx.eval("Render.paperHTML(MathGen.generate('m32a-mul-2x2-v','261202-22222',10),{answers:true})")
     check(v.count('class="vert') == 10, "세로셈 정답지에 같은 식이 두 번 그려짐 (%d)" % v.count('class="vert'))
     check("shift" in v, "부분곱 자리 밀기가 없음")
+    # 소수 세로셈: 문제지에는 답이 없고, 정답지에는 답이 그려져야 한다
+    dq = json.loads(ctx.eval("JSON.stringify(MathGen.generate('m42c-dec-add2-v','261202-31313',10))"))
+    q = ctx.eval("Render.paperHTML(MathGen.generate('m42c-dec-add2-v','261202-31313',10))")
+    da = ctx.eval("Render.paperHTML(MathGen.generate('m42c-dec-add2-v','261202-31313',10),{answers:true})")
+    check(q.count('class="dvert"') == 10, "소수 세로셈이 10개 그려지지 않음 (%d)" % q.count('class="dvert"'))
+    check('class="dvert"' in da, "정답지에 소수 세로셈이 없음")
+    first_ans = dq["problems"][0]["answer"][0]["ans"]
+    check(('class="dg dans">' + first_ans[0]) in da, "소수 세로셈 정답 숫자가 그려지지 않음")
+    # 혼합계산 문제지
+    mx = ctx.eval("Render.paperHTML(MathGen.generate('m51a-mix12','261202-31314',20))")
+    check(mx.count('class="prob"') == 20, "혼합계산 문제가 20개가 아님 (%d)" % mx.count('class="prob"'))
+    # 모든 진단테스트 문제지·정답지가 그려지는지 (구역 번호가 sections 범위를 넘지 않는지)
+    for tid in menu_ids(ctx):
+        if not tid.startswith("diag-"):
+            continue
+        fixed = json.loads(ctx.eval("JSON.stringify(MathGen.byId[%s].fixedCount||0)" % json.dumps(tid)))
+        html_q = ctx.eval("Render.paperHTML(MathGen.generate(%s,'261202-31315',10))" % json.dumps(tid))
+        html_a = ctx.eval("Render.paperHTML(MathGen.generate(%s,'261202-31315',10),{answers:true})" % json.dumps(tid))
+        check(html_q.count('class="prob"') == fixed, "%s: 진단테스트 문항이 %d개가 아님 (%d)" % (tid, fixed, html_q.count('class="prob"')))
+        check(html_a.count('class="pans') >= fixed - 2, "%s: 진단테스트 정답이 그려지지 않음" % tid)
 
 
 def main():
