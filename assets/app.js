@@ -387,7 +387,7 @@
     $('ovTitle').textContent = sheet.title + ' · 정답';
     $('ovBody').innerHTML = Render.paperHTML(sheet, { answers: true });
     var gradeBtn = $('ovGrade');
-    if (sheet.kind === 'list' || sheet.kind === 'grid10') {
+    if (sheet.kind === 'list' || sheet.kind === 'grid10' || sheet.kind === 'diag') {
       gradeBtn.classList.remove('hidden');
       gradeBtn.onclick = function () { openGradeForm(sheet); };
     } else {
