@@ -2549,8 +2549,8 @@ var MathGen = (function () {
       var f = FQ(n, d), pct = fqMul(f, [100, 1]);
       var sp = decStr(pct);
       if (!sp || sp.indexOf('−') === 0) continue;
-      out.push(P([F(n, d), T('  →')], [T(sp + ' %')],
-        { f: 'pctOfFrac', n: n, d: d, av: [[pct[0], pct[1]]] }));
+      out.push(P([F(f[0], f[1]), T('  →')], [T(sp + ' %')],
+        { f: 'pctOfFrac', n: f[0], d: f[1], av: [[pct[0], pct[1]]] }));
     }
     return out;
   }
@@ -2872,7 +2872,7 @@ var MathGen = (function () {
         var v1 = Math.pow(p, e1[0]) * Math.pow(q, e1[1]);
         var v2 = Math.pow(p, e2[0]) * Math.pow(q, e2[1]);
         if (v1 > 5000 || v2 > 5000) { i--; continue; }
-        var toks = powFactorToks([[p, e1[0]], [q, e1[1]]]).concat([T(' , ')],
+        var toks = [T('최대공약수  ')].concat(powFactorToks([[p, e1[0]], [q, e1[1]]]), [T(' , ')],
           powFactorToks([[p, e2[0]], [q, e2[1]]]));
         var ans = gcdInt(v1, v2);
         out.push(P(toks, [T(String(ans))], { f: 'gcd', nums: [v1, v2], av: [[ans, 1]] }));
@@ -2883,7 +2883,8 @@ var MathGen = (function () {
         /* 너무 쉬운 1은 피한다 */
         var g = gcdAll(nums);
         if (g === 1) { i--; continue; }
-        out.push(P([T(nums.join(' , '))], [T(String(g))], { f: 'gcd', nums: nums, av: [[g, 1]] }));
+        out.push(P([T('최대공약수  ' + nums.join(' , '))], [T(String(g))],
+          { f: 'gcd', nums: nums, av: [[g, 1]] }));
       }
     }
     return out;
@@ -2898,7 +2899,7 @@ var MathGen = (function () {
         var v1 = Math.pow(p, e1[0]) * Math.pow(q, e1[1]);
         var v2 = Math.pow(p, e2[0]) * Math.pow(q, e2[1]);
         if (v1 > 5000 || v2 > 5000) { i--; continue; }
-        var toks = powFactorToks([[p, e1[0]], [q, e1[1]]]).concat([T(' , ')],
+        var toks = [T('최소공배수  ')].concat(powFactorToks([[p, e1[0]], [q, e1[1]]]), [T(' , ')],
           powFactorToks([[p, e2[0]], [q, e2[1]]]));
         var ans = lcmAll([v1, v2]);
         if (ans > 5000) { i--; continue; }
@@ -2909,7 +2910,8 @@ var MathGen = (function () {
         for (var j = 0; j < cnt; j++) nums.push(rng.int(3, 40));
         var l = lcmAll(nums);
         if (l > 5000 || l === nums[0]) { i--; continue; }
-        out.push(P([T(nums.join(' , '))], [T(String(l))], { f: 'lcm', nums: nums, av: [[l, 1]] }));
+        out.push(P([T('최소공배수  ' + nums.join(' , '))], [T(String(l))],
+          { f: 'lcm', nums: nums, av: [[l, 1]] }));
       }
     }
     return out;
