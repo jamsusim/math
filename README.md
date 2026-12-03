@@ -87,6 +87,7 @@ tests/run_tests.py      생성기·QR·기록/그래프 자동 테스트 (초6~�
 tools/shoot.py          로컬 390px 스크린샷 + A4 PDF 확인
 tools/shoot_45.py       초4·초5 화면 확인
 tools/shoot_mid.py      초6~중3 화면 확인 (390px + A4 PDF)
+tools/check_records_mid.py  진단테스트 답지 체크 → 기록·그래프 확인
 tools/shoot_records.py  기록·그래프 화면 390px 스크린샷 + 기록표 PDF
 tools/make-icons.py     아이콘 PNG/SVG 생성
 ```
