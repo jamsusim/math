@@ -45,7 +45,16 @@ var MathGen = (function () {
   function DV(d, n, q, r) { return { k: 'dv', d: d, n: String(n), q: q === undefined ? null : q, r: r === undefined ? null : r }; }
   function TV(a, op, b, res, unit) { return { k: 'tv', a: a, b: b, op: op, res: res || null, unit: unit || null }; }
   function CLK(h, m) { return { k: 'clk', h: h, m: m }; }
-  function P(tokens, answer, meta) { return { tokens: tokens, answer: answer, meta: meta || {} }; }
+  var MULTI_ANS = { share: 1, ratioParts: 1, dround2ans: 1, drem: 1, pctToFracDec: 1, simpRatio: 1 };
+  function P(tokens, answer, meta) {
+    meta = meta || {};
+    /* 초6·중등 유형(meta.f)의 답은 대개 '한 식'이라 토큰 사이에 ' · '를 넣지 않는다.
+       칸이 여러 개인 유형(MULTI_ANS)만 따로 구분한다. */
+    if (meta.f && !MULTI_ANS[meta.f] && answer && answer.length > 1) {
+      answer = [{ k: 'g', in: answer }];
+    }
+    return { tokens: tokens, answer: answer, meta: meta };
+  }
 
   /* 받침에 맞는 조사 (마지막 숫자를 읽었을 때 받침이 있는지) */
   function josaEun(n) { return [0, 1, 3, 6, 7, 8].indexOf(Math.abs(n) % 10) >= 0 ? '은' : '는'; }
@@ -2156,7 +2165,7 @@ var MathGen = (function () {
       sections.forEach(function (sec, si) {
         var want = sec[2], made = [], guard = 0;
         while (made.length < want && guard++ < want * 80) {
-          var batch = sec[1](rng, 1, made.length + guard);
+          var batch = sec[1](rng, 1, made.length);
           if (!batch || !batch.length) continue;
           var p = batch[0];
           var key = JSON.stringify(p.tokens);
@@ -2296,6 +2305,2156 @@ var MathGen = (function () {
       if (m.id.indexOf(COLS1_IDS[i]) === 0) { m.layout = 'cols1'; break; }
     }
   });
+
+  /* ============================================================
+     초6 ~ 중3 진단테스트 (2026-12 추가)
+     잠수네 연산 진단테스트 PDF(초6 6장 · 중1~중3 12장)를 분석해
+     같은 단원·같은 유형으로 새로 만든 문제 생성기.
+     meta.f = 유형 계열(테스트가 수학을 다시 계산해 확인한다)
+     ============================================================ */
+
+  /* ---------- 수식 토큰 (거듭제곱 · 근호 · 일반분수 · 순환소수 · 연립) ---------- */
+  function PWT(b, e, paren) { return { k: 'pw', b: String(b), e: String(e), p: paren ? 1 : 0 }; }
+  function SQT(list) { return { k: 'sq', in: list }; }
+  function FXT(nl, dl) { return { k: 'fx', n: nl, d: dl }; }
+  function RECT(pre, rep) { return { k: 'rec', pre: pre, rep: rep }; }
+  function SYST(rows) { return { k: 'sys', rows: rows }; }
+
+  /* ---------- 유리수(분수) 계산 ---------- */
+  function FQ(n, d) {
+    if (d === undefined) d = 1;
+    if (d === 0) throw new Error('0으로 나눌 수 없음');
+    if (d < 0) { n = -n; d = -d; }
+    var g = gcdInt(n, d) || 1;
+    return [n / g, d / g];
+  }
+  function fqAdd(a, b) { return FQ(a[0] * b[1] + b[0] * a[1], a[1] * b[1]); }
+  function fqSub(a, b) { return FQ(a[0] * b[1] - b[0] * a[1], a[1] * b[1]); }
+  function fqMul(a, b) { return FQ(a[0] * b[0], a[1] * b[1]); }
+  function fqDiv(a, b) { return FQ(a[0] * b[1], a[1] * b[0]); }
+  function fqNeg(a) { return [-a[0], a[1]]; }
+  function fqIsInt(a) { return a[1] === 1; }
+  function fqAbs(a) { return [Math.abs(a[0]), a[1]]; }
+  function fqCmp(a, b) { return a[0] * b[1] - b[0] * a[1]; }
+  function fqSign(a) { return a[0] < 0 ? -1 : (a[0] > 0 ? 1 : 0); }
+  function fqFromDec(s) {
+    var p = String(s).split('.'), neg = String(p[0]).charAt(0) === '-';
+    var ip = String(p[0]).replace('-', ''), fp = p[1] || '';
+    var iv = parseInt(ip + fp, 10) || 0;
+    return FQ(neg ? -iv : iv, pow10(fp.length));
+  }
+  /* 유한소수면 문자열, 아니면 null */
+  function decStr(q) {
+    var n = q[0], d = q[1], p2 = 0, p5 = 0;
+    while (d % 2 === 0) { d /= 2; p2++; }
+    while (d % 5 === 0) { d /= 5; p5++; }
+    if (d !== 1) return null;
+    var places = Math.max(p2, p5);
+    var iv = n * pow10(places) / q[1];
+    var s = fmtDecKeep(Math.abs(iv), places);
+    if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    return (iv < 0 ? '−' : '') + s;
+  }
+  function decFixed(q, places) {
+    var iv = q[0] * pow10(places) / q[1];
+    return (iv < 0 ? '−' : '') + fmtDecKeep(Math.abs(iv), places);
+  }
+  /* 반올림(사사오입) */
+  function roundHalf(q, places) {
+    var s = pow10(places), num = q[0] * s;
+    var fl = Math.floor(num / q[1]);
+    var rem = num - fl * q[1];
+    if (rem * 2 >= q[1]) fl += 1;
+    return FQ(fl, s);
+  }
+  function randSign(rng) { return rng.next() < 0.5 ? -1 : 1; }
+
+  /* ---------- 수 표시 ---------- */
+  /* 유리수 하나를 토큰으로. o: {mixed:대분수, plus:'+'붙이기, paren:괄호} */
+  function qToks(q, o) {
+    o = o || {};
+    var neg = q[0] < 0, n = Math.abs(q[0]), d = q[1], t = [];
+    if (neg) t.push(T('−')); else if (o.plus) t.push(T('+'));
+    if (d === 1) t.push(T(String(n)));
+    else if (o.mixed && n > d) t.push(MX(Math.floor(n / d), n % d, d));
+    else t.push(F(n, d));
+    return o.paren ? [T('(')].concat(t, [T(')')]) : t;
+  }
+  function pt(q, o) {
+    o = o || {};
+    var inner = qToks(q, { plus: o.plus, mixed: o.mixed });
+    return [T('(')].concat(inner, [T(')')]);
+  }
+  /* 일차식 표시: terms = [[계수, 'x'], ...] */
+  function linToks(terms) {
+    var out = [], first = true;
+    terms.forEach(function (t) {
+      var c = t[0], v = t[1] || '';
+      if (typeof c === 'number') c = [c, 1];
+      if (c[0] === 0) return;
+      var neg = c[0] < 0;
+      if (first) { if (neg) out.push(T('−')); }
+      else out.push(T(neg ? ' − ' : ' + '));
+      first = false;
+      var a = [Math.abs(c[0]), c[1]];
+      if (a[1] === 1) {
+        if (!(a[0] === 1 && v)) out.push(T(String(a[0])));
+      } else {
+        out.push(F(a[0], a[1]));
+      }
+      if (v) out.push(T(v));
+    });
+    if (first) out.push(T('0'));
+    return out;
+  }
+
+  /* ============================================================
+     초6-1 1. 분수의 나눗셈
+     ============================================================ */
+  function g61aFracDivNat(kind) {
+    return function (rng, count) {
+      var out = [];
+      for (var t = 0; t < count * 60 && out.length < count; t++) {
+        var d = rng.int(2, 12), n, val, toks;
+        if (kind === 'proper') {
+          n = rng.int(1, d - 1);
+          val = FQ(n, d);
+          if (val[1] === 1) continue;
+          toks = [F(val[0], val[1])];
+        } else if (kind === 'improper') {
+          n = d + rng.int(1, d * 2);
+          val = FQ(n, d);
+          if (val[1] === 1 || val[0] <= val[1]) continue;
+          toks = [F(val[0], val[1])];
+        } else {
+          var w0 = rng.int(1, 6), n0 = rng.int(1, d - 1);
+          val = FQ(w0 * d + n0, d);
+          var w = Math.floor(val[0] / val[1]), r0 = val[0] % val[1];
+          if (!r0) continue;
+          toks = [MX(w, r0, val[1])];
+        }
+        var k = rng.int(2, 12);
+        var res = fqDiv(val, [k, 1]);
+        toks.push(T(' ÷ ' + k + ' ='));
+        out.push(P(toks, qToks(res, { mixed: true }),
+          { f: 'fdiv', a: [val[0], val[1]], b: [k, 1], av: [[res[0], res[1]]] }));
+      }
+      return out;
+    };
+  }
+  function g61aNatDivNat(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var a = rng.int(1, 40), b = rng.int(2, 12);
+      if (a === b) b = b + 1;
+      var res = FQ(a, b);
+      out.push(P([T(a + ' ÷ ' + b + ' =')], qToks(res, { mixed: true }),
+        { f: 'fdiv', a: [a, 1], b: [b, 1], av: [[res[0], res[1]]] }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     초6-1 3. 소수의 나눗셈
+     ============================================================ */
+  function g61cDecDivNat(places) {
+    return function (rng, count) {
+      var out = [];
+      for (var t = 0; t < count * 60 && out.length < count; t++) {
+        var k = rng.int(2, 15);
+        var q = places === 1 ? rng.int(12, 99) : rng.int(102, 999);
+        var A = q * k;
+        if (A % 10 === 0) continue;
+        var a = FQ(A, pow10(places)), ans = FQ(q, pow10(places));
+        var sa = decStr(a), sn = decStr(ans);
+        if (!sa || !sn) continue;
+        out.push(P([T(sa + ' ÷ ' + k + ' =')], [T(sn)],
+          { f: 'ddiv', a: [a[0], a[1]], b: [k, 1], av: [[ans[0], ans[1]]] }));
+      }
+      return out;
+    };
+  }
+  function g61cNatDivNatDec(rng, count) {
+    var dens = [2, 4, 5, 8, 10, 16, 20, 25, 40, 50];
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var b = rng.pick(dens), a = rng.int(3, 99);
+      var q = FQ(a, b);
+      if (q[1] === 1) continue;
+      var s = decStr(q);
+      if (!s) continue;
+      out.push(P([T(a + ' ÷ ' + b + ' =')], [T(s)],
+        { f: 'ddiv', a: [a, 1], b: [b, 1], av: [[q[0], q[1]]] }));
+    }
+    return out;
+  }
+  function g61cDecRound(rng, count) {
+    var dens = [8, 16, 20, 40, 80, 160, 25, 50, 200, 400];
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var b = rng.pick(dens), a = rng.int(3, 30);
+      var v = fqDiv([a, 1], [b, 1]);
+      var v1 = roundHalf(v, 1), v2 = roundHalf(v, 2);
+      out.push(P([T(a + ' ÷ ' + b + '  →  첫째 자리 '), BOX(), T('  둘째 자리 '), BOX()],
+        [T(decFixed(v1, 1)), T(decFixed(v2, 2))],
+        { f: 'dround2ans', a: [a, 1], b: [b, 1], av: [[v1[0], v1[1]], [v2[0], v2[1]]] }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     초6-1 4. 비와 비율
+     ============================================================ */
+  function g61dRatioWrite(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var a = rng.int(2, 60), b = rng.int(2, 60);
+      if (a === b) b = b + 1;
+      var cmp, base, toks;
+      var rv = rng.int(0, 2);
+      if (rv === 0) { toks = [T(b + '에 대한 ' + a + '의 비  →')]; cmp = a; base = b; }
+      else if (rv === 1) { toks = [T(a + '와 ' + b + '의 비  →')]; cmp = a; base = b; }
+      else { toks = [T(a + ' 대 ' + b + '  →')]; cmp = a; base = b; }
+      var canon = cmp + ':' + base;
+      out.push(P(toks, [T(canon)], { f: 'ratioWrite', cmp: cmp, base: base, canon: canon }));
+    }
+    return out;
+  }
+  function g61dRatioParts(rng, count) {
+    var bases = [20, 25, 40, 50, 80, 100, 200, 8, 16, 125];
+    var out = [];
+    for (var t = 0; t < count * 40 && out.length < count; t++) {
+      var base = rng.pick(bases), cmp = rng.int(1, base - 1);
+      var ratio = FQ(cmp, base), dec = decStr(ratio);
+      if (!dec) continue;
+      var toks;
+      var rv2 = rng.int(0, 2);
+      if (rv2 === 0) toks = [T(base + '에 대한 ' + cmp + '의 비')];
+      else if (rv2 === 1) toks = [T(cmp + '와 ' + base + '의 비')];
+      else toks = [T(cmp + ' 대 ' + base)];
+      var labels = [T('  →  비교하는 양 '), BOX(), T(' 기준량 '), BOX(),
+        T(' 비율(분수) '), BOX(), T(' 비율(소수) '), BOX()];
+      var aToks = [T(String(cmp)), T(String(base))].concat(
+        ratio[1] === 1 ? [T(String(ratio[0]))] : [F(ratio[0], ratio[1])], [T(dec)]);
+      out.push(P(toks.concat(labels), aToks,
+        { f: 'ratioParts', cmp: cmp, base: base, av: [[cmp, 1], [base, 1], [ratio[0], ratio[1]], [ratio[0], ratio[1]]] }));
+    }
+    return out;
+  }
+  function g61dFracPct(rng, count) {
+    var dens = [2, 4, 5, 8, 20, 25, 40, 50, 100, 200, 500];
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var d = rng.pick(dens), n = rng.int(1, d - 1);
+      var f = FQ(n, d), pct = fqMul(f, [100, 1]);
+      var sp = decStr(pct);
+      if (!sp || sp.indexOf('−') === 0) continue;
+      out.push(P([F(n, d), T('  →')], [T(sp + ' %')],
+        { f: 'pctOfFrac', n: n, d: d, av: [[pct[0], pct[1]]] }));
+    }
+    return out;
+  }
+  function g61dPctFracDec(rng, count) {
+    var pairs = [[1, 8], [3, 8], [7, 8], [1, 5], [2, 5], [3, 5], [1, 4], [3, 4],
+      [7, 20], [9, 20], [1, 25], [7, 25], [37, 100], [155, 100], [35, 1000]];
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var p = rng.pick(pairs), f = FQ(p[0], p[1]);
+      var pct = fqMul(f, [100, 1]), sp = decStr(pct);
+      if (!sp) continue;
+      var at = [F(f[0], f[1])];
+      var sd = decStr(f);
+      at.push(T(sd));
+      out.push(P([T(sp + ' %  →  분수 '), BOX(), T(' 소수 '), BOX()], at,
+        { f: 'pctToFracDec', av: [[f[0], f[1]], [f[0], f[1]]] }));
+    }
+    return out;
+  }
+  function g61dDecPct(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var p = rng.int(1, 3), iv = rng.int(1, 999);
+      if (iv % 10 === 0) iv = iv + 1;
+      var q = FQ(iv, pow10(p));
+      var pct = fqMul(q, [100, 1]);
+      var sq = decStr(q), sp = decStr(pct);
+      if (!sq || !sp) continue;
+      out.push(P([T(sq + '  →')], [T(sp + ' %')],
+        { f: 'decToPct', av: [[pct[0], pct[1]]] }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     초6-2 1. 분수의 나눗셈 (분수 ÷ 분수)
+     ============================================================ */
+  function g62aFracDivFrac(mode) {
+    return function (rng, count) {
+      var out = [];
+      for (var t = 0; t < count * 60 && out.length < count; t++) {
+        var a, b, toks = [], res;
+        if (mode === 'unit') {
+          var d1 = rng.int(2, 12), n1 = rng.int(1, d1 * 2 - 1);
+          a = FQ(n1, d1);
+          if (a[1] === 1) continue;
+          var k1 = rng.int(2, 12);
+          b = FQ(1, k1);
+          toks = [F(a[0], a[1]), T(' ÷ '), F(1, k1)];
+        } else if (mode === 'nat') {
+          var nat = rng.int(1, 9), db = rng.int(2, 9), nb = rng.int(1, db - 1);
+          b = FQ(nb, db);
+          toks = [T(nat + ' ÷ '), F(b[0], b[1])];
+          a = [nat, 1];
+        } else if (mode === 'mixed') {
+          var w = rng.int(1, 8), dm = rng.int(2, 9), nm = rng.int(1, dm - 1);
+          var dn = rng.int(2, 9), nn = rng.int(1, dn - 1);
+          a = FQ(w * dm + nm, dm);
+          var w2 = Math.floor(a[0] / a[1]), r2 = a[0] % a[1];
+          if (!r2) continue;
+          b = FQ(nn, dn);
+          toks = [MX(w2, r2, a[1]), T(' ÷ '), F(b[0], b[1])];
+        } else {
+          var dp = rng.int(2, 10), np1 = rng.int(1, dp - 1);
+          var dq = rng.int(2, 10), nq = rng.int(1, dq - 1);
+          a = FQ(np1, dp);
+          b = FQ(nq, dq);
+          if (a[1] === 1 || b[1] === 1) continue;
+          toks = [F(a[0], a[1]), T(' ÷ '), F(b[0], b[1])];
+        }
+        if (b[0] === 0) continue;
+        res = fqDiv(a, b);
+        toks.push(T(' ='));
+        out.push(P(toks, qToks(res, { mixed: true }),
+          { f: 'fdiv', a: [a[0], a[1]], b: [b[0], b[1]], av: [[res[0], res[1]]] }));
+      }
+      return out;
+    };
+  }
+
+  /* ============================================================
+     초6-2 2. 소수의 나눗셈 (소수 ÷ 소수)
+     ============================================================ */
+  function g62bDecDivDec(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 80 && out.length < count; t++) {
+      var pb = rng.int(1, 2), pq = rng.int(0, 2);
+      var B = pb === 1 ? rng.int(2, 99) : rng.int(11, 999);
+      var Q = pq === 0 ? rng.int(2, 90) : (pq === 1 ? rng.int(11, 99) : rng.int(101, 999));
+      var b = FQ(B, pow10(pb)), q = FQ(Q, pow10(pq));
+      var a = fqMul(b, q);
+      if (Math.abs(a[0]) >= 1000 * a[1]) continue;
+      var sa = decStr(a), sb = decStr(b), sq = decStr(q);
+      if (!sa || !sb || !sq) continue;
+      if (sb.length > 6 || sq.length > 6 || sa.length > 7) continue;
+      out.push(P([T(sa + ' ÷ ' + sb + ' =')], [T(sq)],
+        { f: 'ddiv', a: [a[0], a[1]], b: [b[0], b[1]], av: [[q[0], q[1]]] }));
+    }
+    return out;
+  }
+  function g62bDecDivDecRem(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 80 && out.length < count; t++) {
+      var pb = rng.int(1, 2), pr = rng.int(1, 2);
+      var B = pb === 1 ? rng.int(3, 99) : rng.int(11, 999);
+      var b = FQ(B, pow10(pb));
+      var m = rng.int(2, 40);
+      var rn = pr === 1 ? rng.int(1, 9) : rng.int(1, 99);
+      var r = FQ(rn, pow10(pr));
+      if (fqCmp(r, b) >= 0) continue;
+      var a = fqAdd(fqMul(b, [m, 1]), r);
+      var sa = decStr(a), sb = decStr(b), sr = decStr(r);
+      if (!sa || !sb || !sr) continue;
+      out.push(P([T(sa + ' ÷ ' + sb + '  →  몫 '), BOX(), T(' 나머지 '), BOX()],
+        [T(String(m)), T(sr)],
+        { f: 'drem', a: [a[0], a[1]], b: [b[0], b[1]], q: m, r: [r[0], r[1]] }));
+    }
+    return out;
+  }
+  function g62bDecDivRound(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 80 && out.length < count; t++) {
+      var pb = rng.int(1, 2);
+      var B = pb === 1 ? rng.int(2, 99) : rng.int(11, 999);
+      var b = FQ(B, pow10(pb));
+      var A = rng.int(10, 9999);
+      var pa = rng.int(0, 3);
+      var a = FQ(A, pow10(pa));
+      if (fqCmp(a, [100, 1]) > 0) continue;
+      var v = fqDiv(a, b);
+      var vr = roundHalf(v, 2);
+      if (fqCmp(v, vr) === 0) continue;   /* 이미 딱 떨어지면 반올림 문제가 아님 */
+      var sa = decStr(a), sb = decStr(b);
+      if (!sa || !sb) continue;
+      out.push(P([T(sa + ' ÷ ' + sb + '  →  반올림하여 소수 둘째 자리까지')], [T(decFixed(vr, 2))],
+        { f: 'dround2', a: [a[0], a[1]], b: [b[0], b[1]], av: [[vr[0], vr[1]]] }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     초6-2 4. 비례식과 비례배분
+     ============================================================ */
+  function g62dShare(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var a = rng.int(1, 13), b = rng.int(1, 13);
+      if (a === b) b = b + 1;
+      var k = rng.int(2, 30);
+      var total = (a + b) * k;
+      out.push(P([T(total + '을 ' + a + ' : ' + b + '로 비례배분  →')],
+        [T(String(a * k)), T(String(b * k))],
+        { f: 'share', total: total, a: a, b: b, av: [[a * k, 1], [b * k, 1]] }));
+    }
+    return out;
+  }
+  function g62dSimplify(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var p, q, given, mode = rng.int(0, 3);
+      var guard = 0;
+      do { p = rng.int(2, 40); q = rng.int(2, 40); } while (gcdInt(p, q) !== 1 && guard++ < 50);
+      if (mode === 0) {  /* 자연수 : 자연수 */
+        var k = rng.int(2, 12);
+        given = [[p * k, 1], [q * k, 1]];
+      } else if (mode === 1) {  /* 소수 : 소수 */
+        var x = rng.pick([0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 1.5, 2.5, 0.05]);
+        given = [fqMul([p, 1], fqFromDec(String(x))), fqMul([q, 1], fqFromDec(String(x)))];
+      } else if (mode === 2) {  /* 분수 : 분수 */
+        var kk = rng.int(2, 12);
+        given = [FQ(p, kk), FQ(q, kk)];
+      } else {  /* 대분수 : 소수 */
+        given = [FQ(p, 4), FQ(q, 4)];
+      }
+      var s1 = decStr(given[0]), s2 = decStr(given[1]);
+      var ok = true;
+      given.forEach(function (v) {
+        if (decStr(v) === null) ok = false;
+        if (v[0] <= 0) ok = false;
+      });
+      if (!ok) continue;
+      var toks = [];
+      if (mode === 1 || mode === 3) {
+        toks = [T(s1), T(' : '), T(s2), T('  →')];
+      } else if (mode === 2) {
+        toks = qToks(given[0], { mixed: true }).concat([T(' : ')],
+          qToks(given[1], { mixed: true }), [T('  →')]);
+      } else {
+        toks = [T(s1), T(' : '), T(s2), T('  →')];
+      }
+      out.push(P(toks, [T(p + ':' + q)],
+        { f: 'simpRatio', p: p, q: q, given: [[given[0][0], given[0][1]], [given[1][0], given[1][1]]], av: [[p, 1], [q, 1]] }));
+    }
+    return out;
+  }
+  function g62dBlank(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var m = rng.int(1, 12), n = rng.int(1, 12);
+      if (m === n) n = n + 1;
+      var s = rng.int(2, 9), t = rng.int(2, 9);
+      if (s === t) t = t + 1;
+      var nums = [m * s, n * s, m * t, n * t];
+      var bi = rng.int(0, 3);
+      var toks = [];
+      for (var k = 0; k < 4; k++) {
+        if (k) toks.push(T(k === 2 ? ' = ' : ' : '));
+        if (k === bi) toks.push(BOX());
+        else toks.push(T(String(nums[k])));
+      }
+      out.push(P(toks, [T(String(nums[bi]))],
+        { f: 'propBlank', nums: nums, blank: bi, av: [[nums[bi], 1]] }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중1-1 1. 소인수분해
+     ============================================================ */
+  function primeFac(n) {
+    var out = [], p = 2;
+    while (p * p <= n) {
+      while (n % p === 0) { out.push(p); n /= p; }
+      p += (p === 2 ? 1 : 2);
+    }
+    if (n > 1) out.push(n);
+    return out;
+  }
+  function groupCounts(arr) {
+    var g = {}, order = [];
+    arr.forEach(function (v) {
+      if (!g[v]) { g[v] = 0; order.push(v); }
+      g[v]++;
+    });
+    order.sort(function (a, b) { return a - b; });
+    return order.map(function (v) { return [v, g[v]]; });
+  }
+  function powFactorToks(groups, sep) {
+    var toks = [];
+    groups.forEach(function (g, i) {
+      if (i) toks.push(T(sep || ' × '));
+      if (g[1] > 1) toks.push(PWT(g[0], g[1]));
+      else toks.push(T(String(g[0])));
+    });
+    return toks;
+  }
+  function powCanon(groups) {
+    return groups.map(function (g) { return g[1] > 1 ? g[0] + '^' + g[1] : String(g[0]); }).join('*');
+  }
+  function g71aPower(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var base = rng.pick([2, 3, 4, 5, 7, 10]), r = rng.int(2, 7);
+      var fac = [];
+      for (var j = 0; j < r; j++) fac.push(base);
+      if (rng.next() < 0.55) fac.push(rng.pick([2, 3, 5, 7, 11]));
+      fac = rng.shuffle(fac);
+      var groups = groupCounts(fac);
+      var chain = fac.join(' × ') + ' =';
+      out.push(P([T(chain)], powFactorToks(groups),
+        { f: 'power', fac: fac, canon: powCanon(groups) }));
+    }
+    return out;
+  }
+  function g71aFactorize(rng, count) {
+    var nums = [12, 18, 20, 24, 27, 28, 32, 40, 45, 48, 56, 60, 63, 72, 75, 84,
+      90, 96, 100, 108, 112, 120, 121, 144, 150, 169, 175, 196, 200, 225, 243, 256, 288, 300];
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var n = rng.pick(nums);
+      var groups = groupCounts(primeFac(n));
+      out.push(P([T(n + ' =')], powFactorToks(groups),
+        { f: 'fact', n: n, canon: powCanon(groups) }));
+    }
+    return out;
+  }
+  function divisorsOf(n) {
+    var out = [];
+    for (var i = 1; i <= n; i++) if (n % i === 0) out.push(i);
+    return out;
+  }
+  function g71aDivisors(rng, count) {
+    var nums = [12, 16, 18, 20, 24, 28, 30, 32, 36, 40, 42, 45, 48, 54, 56, 60, 63, 64, 72, 80, 84, 90, 96, 100, 108];
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      if (rng.int(0, 2) === 2) {  /* 소인수분해 꼴로 주어진 수의 약수 */
+        var pr = rng.int(2, 5), pa = rng.int(1, 4), pb = rng.int(1, 3);
+        var n2 = Math.pow(pr, pa) * Math.pow(rng.pick([3, 5, 7]), pb);
+        if (n2 > 400) { i--; continue; }
+        var g2 = groupCounts(primeFac(n2));
+        var toks = powFactorToks(g2).concat([T(' 의 약수')]);
+        out.push(P(toks, [T(divisorsOf(n2).join(', '))],
+          { f: 'divisors', n: n2, divs: divisorsOf(n2) }));
+      } else {
+        var n = rng.pick(nums);
+        out.push(P([T(n + '의 약수')], [T(divisorsOf(n).join(', '))],
+          { f: 'divisors', n: n, divs: divisorsOf(n) }));
+      }
+    }
+    return out;
+  }
+  function gcdAll(nums) {
+    var g = nums[0];
+    for (var i = 1; i < nums.length; i++) g = gcdInt(g, nums[i]);
+    return g;
+  }
+  function lcmAll(nums) {
+    var l = nums[0];
+    for (var i = 1; i < nums.length; i++) l = l / gcdInt(l, nums[i]) * nums[i];
+    return l;
+  }
+  function g71aGcd(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      if (rng.int(0, 2) === 2) {  /* 소인수분해 꼴 */
+        var p = rng.pick([2, 3, 5]), q = rng.pick([2, 3, 5, 7]);
+        if (p === q) q = q + 2;
+        var e1 = [rng.int(1, 4), rng.int(1, 4)], e2 = [rng.int(1, 3), rng.int(1, 3)];
+        var v1 = Math.pow(p, e1[0]) * Math.pow(q, e1[1]);
+        var v2 = Math.pow(p, e2[0]) * Math.pow(q, e2[1]);
+        if (v1 > 5000 || v2 > 5000) { i--; continue; }
+        var toks = powFactorToks([[p, e1[0]], [q, e1[1]]]).concat([T(' , ')],
+          powFactorToks([[p, e2[0]], [q, e2[1]]]));
+        var ans = gcdInt(v1, v2);
+        out.push(P(toks, [T(String(ans))], { f: 'gcd', nums: [v1, v2], av: [[ans, 1]] }));
+      } else {
+        var cnt = rng.next() < 0.5 ? 2 : 3;
+        var nums = [];
+        for (var j = 0; j < cnt; j++) nums.push(rng.int(2, 60) * (j + 1));
+        /* 너무 쉬운 1은 피한다 */
+        var g = gcdAll(nums);
+        if (g === 1) { i--; continue; }
+        out.push(P([T(nums.join(' , '))], [T(String(g))], { f: 'gcd', nums: nums, av: [[g, 1]] }));
+      }
+    }
+    return out;
+  }
+  function g71aLcm(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      if (rng.int(0, 2) === 2) {
+        var p = rng.pick([2, 3, 5]), q = rng.pick([2, 3, 5, 7]);
+        if (p === q) q = q + 2;
+        var e1 = [rng.int(1, 3), rng.int(1, 3)], e2 = [rng.int(1, 3), rng.int(1, 3)];
+        var v1 = Math.pow(p, e1[0]) * Math.pow(q, e1[1]);
+        var v2 = Math.pow(p, e2[0]) * Math.pow(q, e2[1]);
+        if (v1 > 5000 || v2 > 5000) { i--; continue; }
+        var toks = powFactorToks([[p, e1[0]], [q, e1[1]]]).concat([T(' , ')],
+          powFactorToks([[p, e2[0]], [q, e2[1]]]));
+        var ans = lcmAll([v1, v2]);
+        if (ans > 5000) { i--; continue; }
+        out.push(P(toks, [T(String(ans))], { f: 'lcm', nums: [v1, v2], av: [[ans, 1]] }));
+      } else {
+        var cnt = rng.next() < 0.5 ? 2 : 3;
+        var nums = [];
+        for (var j = 0; j < cnt; j++) nums.push(rng.int(3, 40));
+        var l = lcmAll(nums);
+        if (l > 5000 || l === nums[0]) { i--; continue; }
+        out.push(P([T(nums.join(' , '))], [T(String(l))], { f: 'lcm', nums: nums, av: [[l, 1]] }));
+      }
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중1-1 2. 정수와 유리수
+     ============================================================ */
+  function exQ(q) { return q[1] === 1 ? String(q[0]) : '(' + q[0] + '/' + q[1] + ')'; }
+
+  function t71bAddInt(rng) {
+    var A = [randSign(rng) * rng.int(2, 40), 1], B = [randSign(rng) * rng.int(2, 40), 1];
+    var v = fqAdd(A, B);
+    return P(pt(A, { plus: true }).concat([T(' + ')], pt(B, { plus: true }), [T(' =')]),
+      qToks(v), { f: 'ex', ex: exQ(A) + '+' + exQ(B), av: [v] });
+  }
+  function t71bAddFrac(rng) {
+    var d1 = rng.int(2, 9), n1 = rng.int(1, d1 - 1), d2 = rng.int(2, 9), n2 = rng.int(1, d2 - 1);
+    var A = FQ(randSign(rng) * n1, d1), B = FQ(randSign(rng) * n2, d2);
+    var v = fqAdd(A, B);
+    return P(pt(A, { plus: true, mixed: true }).concat([T(' + ')], pt(B, { plus: true, mixed: true }), [T(' =')]),
+      qToks(v, { mixed: true }), { f: 'ex', ex: exQ(A) + '+' + exQ(B), av: [v] });
+  }
+  function t71bAddThree(rng) {
+    var d1 = rng.int(3, 9), n1 = rng.int(1, d1 - 1), d2 = rng.int(3, 9), n2 = rng.int(1, d2 - 1);
+    var A = FQ(randSign(rng) * n1, d1), B = [randSign(rng) * rng.int(2, 9), 1], C = FQ(randSign(rng) * n2, d2);
+    /* 가운데 정수와 분모가 같으면 계산이 깔끔해진다 */
+    var v = fqAdd(fqAdd(A, B), C);
+    return P(pt(A, { plus: true }).concat([T(' + ')], pt(B, { plus: true }), [T(' + ')], pt(C, { plus: true }), [T(' =')]),
+      qToks(v, { mixed: true }), { f: 'ex', ex: exQ(A) + '+' + exQ(B) + '+' + exQ(C), av: [v] });
+  }
+  function t71bSubInt(rng) {
+    var a = randSign(rng) * rng.int(2, 40), b = randSign(rng) * rng.int(2, 40);
+    var A = [a, 1], B = [b, 1], v = fqSub(A, B);
+    return P(pt(A, { plus: true }).concat([T(' − ')], pt(B, { plus: true }), [T(' =')]),
+      qToks(v), { f: 'ex', ex: exQ(A) + '-' + exQ(B), av: [v] });
+  }
+  function t71bSubDecimal(rng) {
+    var a = FQ(randSign(rng) * rng.int(11, 99), 10), b = FQ(randSign(rng) * rng.int(11, 99), 10);
+    var v = fqSub(a, b);
+    var sa = decStr(a), sb = decStr(b);
+    return P([T('(' + sa + ') − (' + sb + ') =')], [T(decStr(v))],
+      { f: 'ex', ex: exQ(a) + '-' + exQ(b), av: [v] });
+  }
+  function t71bSubChain(rng) {
+    var d1 = rng.int(2, 9), n1 = rng.int(1, d1 - 1), d2 = rng.int(2, 9), n2 = rng.int(1, d2 - 1),
+      d3 = rng.int(2, 9), n3 = rng.int(1, d3 - 1);
+    var B = FQ(n1, d1), C = FQ(-n2, d2), D = FQ(-n3, d3);
+    var v = fqSub(fqSub(fqSub([2, 1], B), C), D);
+    return P([T('2 − ')].concat(qToks(B), [T(' − ')], pt(C, {}), [T(' − ')], pt(D, {}), [T(' =')]),
+      qToks(v, { mixed: true }), { f: 'ex', ex: '2-' + exQ(B) + '-' + exQ(C) + '-' + exQ(D), av: [v] });
+  }
+  function t71bDecimalChain(rng) {
+    var vals = [], toks = [];
+    for (var i = 0; i < 3; i++) vals.push(FQ(rng.int(11, 99), 10));
+    var v = fqSub(fqAdd(vals[0], vals[1]), vals[2]);
+    toks = [T(decStr(vals[0]) + ' + ' + decStr(vals[1]) + ' − ' + decStr(vals[2]) + ' =')];
+    return P(toks, [T(decStr(v))], { f: 'ex', ex: exQ(vals[0]) + '+' + exQ(vals[1]) + '-' + exQ(vals[2]), av: [v] });
+  }
+  function t71bMulSquare(rng) {
+    var base = rng.int(2, 6), b = -rng.int(2, 9);
+    var v = fqMul([base * base, 1], [b, 1]);
+    return P([PWT(base, 2), T(' × ('), T('−' + Math.abs(b)), T(') =')], qToks(v),
+      { f: 'ex', ex: '(' + base + '*' + base + ')*(' + b + ')', av: [v] });
+  }
+  function t71bMulSquareNeg(rng) {
+    var base = -rng.int(2, 5), b = randSign(rng) * rng.int(2, 6), c = rng.int(2, 7);
+    var v = fqMul(fqMul([base * base, 1], [b, 1]), [c, 1]);
+    return P([PWT('−' + Math.abs(base), 2, true), T(' × (')].concat(
+      qToks([b, 1], { plus: true }), [T(') × (+'), T(String(c)), T(') =')]), qToks(v),
+      { f: 'ex', ex: '((' + base + '*' + base + ')*(' + b + ')*(' + c + '))', av: [v] });
+  }
+  function t71bMulFrac(rng) {
+    var w = rng.int(1, 4), d = rng.int(2, 12), n = rng.int(1, d - 1);
+    var d2 = rng.int(2, 9), n2 = rng.int(1, d2 - 1), d3 = rng.int(2, 9), n3 = rng.int(1, d3 - 1);
+    var A = FQ(w * d + n, d), B = FQ(-n2, d2), C = FQ(-n3, d3);
+    var v = fqMul(fqMul(A, B), C);
+    return P([T('(+')].concat(qToks(A, { mixed: true }), [T(') × ')], pt(B, {}), [T(' × ')], pt(C, {}), [T(' =')]),
+      qToks(v, { mixed: true }), { f: 'ex', ex: exQ(A) + '*' + exQ(B) + '*' + exQ(C), av: [v] });
+  }
+  function t71bDivInt(rng) {
+    var a = randSign(rng) * rng.int(2, 30), b = randSign(rng) * rng.int(2, 10);
+    if (a % b !== 0) { a = b * randSign(rng) * rng.int(2, 9); }
+    var A = [a, 1], B = [b, 1], v = fqDiv(A, B);
+    return P(pt(A, { plus: true }).concat([T(' ÷ ')], pt(B, { plus: true }), [T(' =')]),
+      qToks(v), { f: 'ex', ex: exQ(A) + '/' + exQ(B), av: [v] });
+  }
+  function t71bDivFrac(rng) {
+    var d1 = rng.int(2, 9), n1 = rng.int(1, d1 - 1), d2 = rng.int(2, 9), n2 = rng.int(1, d2 - 1),
+      d3 = rng.int(2, 9), n3 = rng.int(1, d3 - 1);
+    var A = FQ(-n1, d1), B = FQ(-n2, d2), C = FQ(n3, d3);
+    var v = fqDiv(fqDiv(A, B), C);
+    return P(pt(A, {}).concat([T(' ÷ ')], pt(B, {}), [T(' ÷ ')], pt(C, { plus: true }), [T(' =')]),
+      qToks(v, { mixed: true }), { f: 'ex', ex: exQ(A) + '/' + exQ(B) + '/' + exQ(C), av: [v] });
+  }
+  function t71bMixed1(rng) {
+    var a = rng.int(2, 12), b = -rng.int(2, 9), c = rng.int(2, 6), d = rng.int(2, 9), e = -rng.int(2, 9);
+    var v = fqAdd(fqDiv(fqSub([a, 1], fqMul([b, 1], [c, 1])), [d, 1]), [e, 1]);
+    return P([T('{' + a + ' − (−' + Math.abs(b) + ') × ' + c + '} ÷ ' + d + ' + (−' + Math.abs(e) + ') =')],
+      qToks(v), {
+        f: 'ex',
+        ex: '((' + a + '-(' + b + ')*' + c + ')/' + d + ')+(' + e + ')', av: [v]
+      });
+  }
+  function t71bMixed2(rng) {
+    var a = rng.int(2, 9), b = -rng.int(2, 9), c = -rng.int(2, 5), d = rng.int(2, 5);
+    var v = fqSub(fqAdd([a, 1], fqMul([b, 1], [c, 1])), [c * c * c, 1]);
+    return P([T(a + ' + (−' + Math.abs(b) + ') × (−' + Math.abs(c) + ') − (−' + Math.abs(c) + ')³ =')],
+      qToks(v), {
+        f: 'ex',
+        ex: '(' + a + '+(' + b + '*' + c + ')-(' + c + '*' + c + '*' + c + '))', av: [v]
+      });
+  }
+  function t71bMixed3(rng) {
+    var a = rng.int(2, 9), b = rng.int(2, 5), c = rng.int(2, 4);
+    var v = fqSub([a, 1], fqDiv([b * b, 1], [c * c, 1]));
+    return P([T(a + ' − '), PWT(b, 2), T(' ÷ (−' + c + ')² =')], qToks(v),
+      { f: 'ex', ex: '(' + a + '-(' + b + '*' + b + ')/(' + c + '*' + c + '))', av: [v] });
+  }
+  function t71bMixed4(rng) {
+    var d = rng.int(2, 9);
+    var v = fqMul([3, 1], fqAdd([-1, 1], [0, 1]));
+    /* {(−1) + (6 − 3 × 2) × (−1/d)} : (6−3×2)=0 이므로 −1 → 3 × (−1) = −3 */
+    return P([T('3 × {(−1) + (6 − 3 × 2) × (−')].concat(qToks(FQ(1, d), {}), [T(')} =')]),
+      qToks(v), { f: 'ex', ex: '3*((-1)+(6-3*2)*(-1/' + d + '))', av: [v] });
+  }
+  function t71bAbs(rng) {
+    var useFrac = rng.next() < 0.5;
+    var a = useFrac ? FQ(-rng.int(1, 9), rng.int(2, 9)) : [randSign(rng) * rng.int(2, 99), 1];
+    var v = fqAbs(a);
+    return P([T('|')].concat(qToks(a), [T('| =')]), qToks(v),
+      { f: 'abs', a: [a[0], a[1]], av: [v] });
+  }
+  function t71bCompare(rng) {
+    var kind = rng.int(0, 2), A, B, toks;
+    if (kind === 0) { A = [randSign(rng) * rng.int(2, 20), 1]; B = [randSign(rng) * rng.int(2, 20), 1]; }
+    else if (kind === 1) { A = FQ(randSign(rng) * rng.int(1, 9), rng.int(2, 9)); B = FQ(randSign(rng) * rng.int(1, 9), rng.int(2, 9)); }
+    else { A = FQ(randSign(rng) * rng.int(11, 99), 10); B = FQ(randSign(rng) * rng.int(11, 99), 10); }
+    var c = fqCmp(A, B);
+    if (c === 0) { B = fqAdd(B, [1, 10]); c = fqCmp(A, B); }
+    var tA = kind === 2 ? [T(decStr(A))] : qToks(A);
+    var tB = kind === 2 ? [T(decStr(B))] : qToks(B);
+    toks = tA.concat([T(' '), BOX(), T(' ')], tB);
+    return P(toks, [T(c > 0 ? '>' : '<')], { f: 'cmp', a: [A[0], A[1]], b: [B[0], B[1]] });
+  }
+  function t71bRecip(rng) {
+    var kind = rng.int(0, 2), A;
+    if (kind === 0) A = [randSign(rng) * rng.int(2, 12), 1];
+    else if (kind === 1) A = FQ(randSign(rng) * rng.int(1, 9), rng.int(2, 9));
+    else A = FQ(randSign(rng) * rng.int(1, 19), 10);
+    var v = fqDiv([1, 1], A);
+    var toks = qToks(A, { mixed: true }).concat([T(' 의 역수  →')]);
+    return P(toks, qToks(v, { mixed: true }), { f: 'recip', a: [A[0], A[1]], av: [v] });
+  }
+
+  /* ============================================================
+     중1-1 3. 문자와 식
+     ============================================================ */
+  function linEval(node) {
+    var Z = [0, 1];
+    if (node.t === 'lin') {
+      var r = { x: Z, y: Z, k: Z };
+      (node.c || []).forEach(function (p) {
+        var key = p[1] === '' ? 'k' : p[1];
+        r[key] = FQ(p[0][0], p[0][1]);
+      });
+      return r;
+    }
+    var A = linEval(node.a);
+    if (node.t === 'add') { var B = linEval(node.b); return { x: fqAdd(A.x, B.x), y: fqAdd(A.y, B.y), k: fqAdd(A.k, B.k) }; }
+    if (node.t === 'sub') { var B2 = linEval(node.b); return { x: fqSub(A.x, B2.x), y: fqSub(A.y, B2.y), k: fqSub(A.k, B2.k) }; }
+    if (node.t === 'mul') { var k = FQ(node.b[0], node.b[1]); return { x: fqMul(A.x, k), y: fqMul(A.y, k), k: fqMul(A.k, k) }; }
+    if (node.t === 'div') { var k2 = FQ(node.b[0], node.b[1]); return { x: fqDiv(A.x, k2), y: fqDiv(A.y, k2), k: fqDiv(A.k, k2) }; }
+    throw new Error('알 수 없는 식 노드: ' + node.t);
+  }
+  function linMeta(r) {
+    var terms = [];
+    if (r.x[0] !== 0) terms.push([[r.x[0], r.x[1]], 'x']);
+    if (r.y[0] !== 0) terms.push([[r.y[0], r.y[1]], 'y']);
+    if (r.k[0] !== 0) terms.push([[r.k[0], r.k[1]], '']);
+    return terms;
+  }
+  function linAns(r) {
+    return linToks([[r.x, 'x'], [r.y, 'y'], [r.k, '']]);
+  }
+  function makeLinProblem(toks, node) {
+    var r = linEval(node);
+    return P(toks, linAns(r), { f: 'lin', terms: linMeta(r), op: node });
+  }
+  function t71cSimplify(idx) {
+    var tbl = [
+      function () {
+        var node = { t: 'mul', a: { t: 'div', a: { t: 'lin', c: [[[2, 1], 'x'], [[-5, 1], '']] }, b: [3, 1] }, b: [9, 1] };
+        return makeLinProblem([FXT([T('2x − 5')], [T('3')]), T(' × 9 =')], node);
+      },
+      function (rng) {
+        var A = -rng.int(2, 5), B = -rng.int(2, 9), K = -rng.int(2, 5);
+        var node = { t: 'mul', a: { t: 'lin', c: [[[A, 1], 'x'], [[B, 1], '']] }, b: [K, 1] };
+        var toks = [T('(')].concat(linToks([[A, 'x'], [B, '']]), [T(') × (−' + Math.abs(K) + ') =')]);
+        return makeLinProblem(toks, node);
+      },
+      function (rng) {
+        var A = rng.int(2, 9), B = rng.int(2, 12) * 3, K = rng.pick([2, 3, 4, 6]);
+        var node = { t: 'div', a: { t: 'lin', c: [[[A, 1], 'x'], [[B, 1], '']] }, b: [K, 1] };
+        return makeLinProblem([T('(' + A + 'x + ' + B + ') ÷ ' + K + ' =')], node);
+      },
+      function (rng) {
+        var A = rng.int(2, 9), B = -rng.int(2, 9), K = -rng.pick([2, 3, 5]);
+        var node = { t: 'div', a: { t: 'lin', c: [[[A, 1], 'y'], [[B, 1], 'x']] }, b: [K, 1] };
+        var toks = [T('(' + A + 'y ' + (B < 0 ? '− ' + Math.abs(B) : '+ ' + B) + 'x) ÷ (−' + Math.abs(K) + ') =')];
+        var r = linEval(node);
+        return P(toks, linToks([[r.x, 'x'], [r.y, 'y'], [r.k, '']]),
+          { f: 'lin', terms: linMeta({ x: r.x, y: r.y, k: r.k }), op: node });
+      },
+      function (rng) {
+        var a = rng.int(2, 9), b = rng.int(2, 9), c = rng.int(2, 9), d = rng.int(2, 9);
+        var node = { t: 'add', a: { t: 'lin', c: [[[-a, 1], 'x'], [[b, 1], 'y']] },
+          b: { t: 'lin', c: [[[c, 1], 'x'], [[-d, 1], 'y']] } };
+        return makeLinProblem([T('−' + a + 'x + ' + b + 'y + ' + c + 'x − ' + d + 'y =')], node);
+      },
+      function (rng) {
+        var a = rng.int(2, 9), b = rng.int(2, 9), c = rng.int(2, 9), d = rng.int(2, 9);
+        var node = { t: 'sub', a: { t: 'lin', c: [[[-a, 1], 'x'], [[b, 1], '']] },
+          b: { t: 'lin', c: [[[c, 1], 'x'], [[d, 1], '']] } };
+        return makeLinProblem([T('−' + a + 'x + ' + b + ' − ' + c + 'x − ' + d + ' =')], node);
+      },
+      function (rng) {
+        var a = rng.int(2, 9), b = rng.int(2, 9);
+        var node = { t: 'sub', a: { t: 'mul', a: { t: 'lin', c: [[[1, 1], 'x'], [[-a, 1], '']] }, b: [-1, 1] },
+          b: { t: 'mul', a: { t: 'lin', c: [[[2, 1], 'x'], [[1, 1], '']] }, b: [3, 1] } };
+        var r = linEval(node);
+        return P([T('−(x − ' + a + ') − 3(2x + 1) =')], linToks([[r.x, 'x'], [r.k, '']]),
+          { f: 'lin', terms: linMeta({ x: r.x, y: [0, 1], k: r.k }), op: node });
+      },
+      function (rng) {
+        var a = rng.int(2, 9), b = rng.int(2, 9);
+        var node = { t: 'add', a: { t: 'mul', a: { t: 'lin', c: [[[1, 1], 'x'], [[a, 1], '']] }, b: [2, 1] },
+          b: { t: 'lin', c: [[[1, 1], 'x'], [[-b, 1], '']] } };
+        return makeLinProblem([T('2(x + ' + a + ') + (x − ' + b + ') =')], node);
+      },
+      function (rng) {
+        var a = rng.int(2, 9), b = rng.int(2, 9);
+        var inner = { t: 'sub', a: { t: 'mul', a: { t: 'lin', c: [[[1, 1], 'x']] }, b: [3, 1] },
+          b: { t: 'lin', c: [[[-1, 1], 'x'], [[b, 1], '']] } };
+        var node = { t: 'sub', a: { t: 'lin', c: [[[1, 1], 'x']] },
+          b: { t: 'mul', a: inner, b: [2, 1] } };
+        return makeLinProblem([T('x − 2{3x − (' + b + ' − x)} =')], node);
+      },
+      function (rng) {
+        var a = rng.int(2, 9), b = rng.int(2, 9), c = rng.int(1, 9);
+        var node = { t: 'add',
+          a: { t: 'div', a: { t: 'lin', c: [[[1, 1], 'x'], [[-a, 1], '']] }, b: [2, 1] },
+          b: { t: 'div', a: { t: 'lin', c: [[[5, 1], 'x'], [[c, 1], '']] }, b: [4, 1] } };
+        var r = linEval(node);
+        return P([FXT([T('x − ' + a)], [T('2')]), T(' + '), FXT([T('5x + ' + c)], [T('4')]), T(' =')],
+          linToks([[r.x, 'x'], [r.k, '']]),
+          { f: 'lin', terms: linMeta({ x: r.x, y: [0, 1], k: r.k }), op: node });
+      },
+      function (rng) {
+        var a = rng.int(2, 9), b = rng.int(2, 9);
+        var node = { t: 'sub',
+          a: { t: 'div', a: { t: 'mul', a: { t: 'lin', c: [[[3, 1], 'x'], [[-a, 1], '']] }, b: [4, 1] }, b: [2, 1] },
+          b: { t: 'div', a: { t: 'mul', a: { t: 'lin', c: [[[6, 1], 'x'], [[b, 1], '']] }, b: [8, 1] }, b: [3, 1] } };
+        var r = linEval(node);
+        return P([FXT([T('4(3x − ' + a + ')')], [T('2')]), T(' − '), FXT([T('8(6x + ' + b + ')')], [T('3')]), T(' =')],
+          linToks([[r.x, 'x'], [r.k, '']]),
+          { f: 'lin', terms: linMeta({ x: r.x, y: [0, 1], k: r.k }), op: node });
+      }
+    ];
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) out.push(tbl[idx](rng));
+      return out;
+    };
+  }
+  function g71cSimplifyAll(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) out.push(t71cSimplify(rng.int(0, 10))(rng, 1)[0]);
+    return out;
+  }
+  function omitOne(idx) {
+    return function (rng) { return g71cOmitSign(idx)(rng, 1)[0]; };
+  }
+  function g71cOmitSign(idx) {
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) {
+        if (idx === 0) {
+          var k = rng.pick([2, 3, 4, 5]);
+          out.push(P([T('x × '), F(1, k), T(' − a × a × a =')],
+            [F(1, k), T('x − '), PWT('a', 3)], { f: 'omit', canon: '1/' + k + 'x-a^3' }));
+        } else if (idx === 1) {
+          var c = rng.pick([1, 2, 3]);
+          out.push(P([T('a × b × (a + ' + c + ') =')], [T('ab(a + ' + c + ')')],
+            { f: 'omit', canon: 'ab(a+' + c + ')' }));
+        } else if (idx === 2) {
+          var k2 = rng.pick([2, 3, 4]), sg = rng.next() < 0.5 ? ' + ' : ' − ';
+          out.push(P([T('a ÷ ' + k2 + sg + 'b =')],
+            [F(1, k2), T('a' + sg + 'b')], { f: 'omit', canon: '1/' + k2 + 'a' + sg + 'b' }));
+        } else {
+          var c2 = rng.pick([1, 2, 3]), d2 = rng.pick([1, 2]);
+          out.push(P([T('(a + ' + d2 + 'b) ÷ (' + c2 + 'x − y) =')],
+            [FXT([T('a + ' + d2 + 'b')], [T(c2 + 'x − y')])],
+            { f: 'omit', canon: '(a+' + d2 + 'b)/(' + c2 + 'x-y)' }));
+        }
+      }
+      return out;
+    };
+  }
+
+  /* ============================================================
+     중1-1 4. 일차방정식
+     ============================================================ */
+  function eqSolve(L, R) {
+    /* L = Ax + B, R = Cx + D  →  Ax + B = Cx + D */
+    var a = FQ(L[0][0], L[0][1]), b = FQ(L[1][0], L[1][1]);
+    var c = FQ(R[0][0], R[0][1]), d = FQ(R[1][0], R[1][1]);
+    var num = fqSub(d, b), den = fqSub(a, c);
+    if (den[0] === 0) return null;
+    return fqDiv(num, den);
+  }
+  function eqMeta(L, R, x) {
+    return {
+      f: 'eq1',
+      L: [[L[0][0], L[0][1]], [L[1][0], L[1][1]]],
+      R: [[R[0][0], R[0][1]], [R[1][0], R[1][1]]],
+      av: [[x[0], x[1]]]
+    };
+  }
+  function eqAns(x) {
+    return [T('→ x = ')].concat(qToks(x));
+  }
+  function g71dLinear(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 40 && out.length < count; t++) {
+      var kind = rng.int(0, 4), L, R, toks;
+      if (kind === 0) {
+        var a = randSign(rng) * rng.int(1, 5), b = -rng.int(2, 20), c = rng.int(2, 6), d = -rng.int(2, 20);
+        if (a === c) continue;
+        L = [[a, 1], [b, 1]]; R = [[c, 1], [d, 1]];
+        toks = linToks([[L[0], 'x'], [L[1], '']]).concat([T(' = ')], linToks([[R[0], 'x'], [R[1], '']]));
+      } else if (kind === 1) {
+        var k = randSign(rng) * rng.int(2, 5), a2 = rng.int(1, 5), b2 = -rng.int(1, 9),
+          c2 = rng.int(1, 6), d2 = -rng.int(2, 20);
+        L = [[k * a2, 1], [k * b2, 1]]; R = [[c2, 1], [d2, 1]];
+        if (L[0][0] === R[0][0]) continue;
+        toks = [T((k < 0 ? '−' : '') + (Math.abs(k) === 1 ? '' : Math.abs(k)) + '(' + a2 + 'x − ' + Math.abs(b2) + ') = ')]
+          .concat(linToks([[R[0], 'x'], [R[1], '']]));
+      } else if (kind === 2) {
+        var p1 = FQ(rng.int(11, 39), 10), q1 = FQ(randSign(rng) * rng.int(1, 9), 10);
+        var p2 = FQ(rng.int(11, 39), 10), q2 = FQ(randSign(rng) * rng.int(1, 9), 10);
+        if (fqCmp(p1, p2) === 0) continue;
+        L = [[p1[0], p1[1]], [q1[0], q1[1]]]; R = [[p2[0], p2[1]], [q2[0], q2[1]]];
+        toks = [T(decStr(p1) + 'x ' + (q1[0] < 0 ? '− ' + decStr(fqAbs(q1)) : '+ ' + decStr(q1)) + ' = ' +
+          decStr(p2) + 'x ' + (q2[0] < 0 ? '− ' + decStr(fqAbs(q2)) : '+ ' + decStr(q2)))];
+      } else if (kind === 3) {
+        var dn = rng.pick([4, 5, 6, 8]), nu = rng.int(1, dn - 1), kk = -rng.pick([2, 3, 4]),
+          a3 = rng.int(1, 5), t3 = rng.int(1, 9);
+        L = [[nu, dn], [-rng.int(1, 9), 1]];
+        R = [fqMul(FQ(kk * a3, dn), [1, 1]), fqMul(FQ(kk, dn), [-t3, 1])];
+        /* −(kk/dn)(a3 x − t3) = (kk*a3/dn)(−x) + (kk*t3/dn) */
+        R = [FQ(-kk * a3, dn), FQ(kk * t3, dn)];
+        if (fqCmp(L[0], R[0]) === 0) continue;
+        toks = [F(nu, dn), T('x − ' + Math.abs(L[1][0]) + ' = −'), F(Math.abs(kk), dn),
+          T('(' + a3 + 'x − ' + t3 + ')')];
+      } else {
+        var dd = rng.pick([2, 3, 4]), aa = rng.int(1, 9), ee = rng.pick([2, 3, 4]), bb = rng.int(1, 9);
+        L = [FQ(1, dd), FQ(aa, dd)];
+        R = [FQ(-1, ee), FQ(bb, ee)];
+        var cc = rng.int(2, 9);
+        toks = [FXT([T('x + ' + aa)], [T(String(dd))]), T(' = ')];
+        toks = [FXT([T('x + ' + aa)], [T(String(dd))]), T(' = ' + cc + ' − '), FXT([T('x − ' + bb)], [T(String(ee))])];
+        R = [FQ(-1, ee), fqAdd([cc, 1], FQ(bb, ee))];
+      }
+      var x = eqSolve(L, R);
+      if (!x) continue;
+      out.push(P(toks, eqAns(x), eqMeta(L, R, x)));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     다항식 계산 도우미 (중2·중3 식의 계산 · 전개 · 인수분해)
+     term = { c:[n,d], e:{x:2,y:1} }
+     ============================================================ */
+  function pKey(t) {
+    var ks = Object.keys(t.e).filter(function (k) { return t.e[k] !== 0; }).sort();
+    return ks.map(function (k) { return k + '^' + t.e[k]; }).join('*') || '1';
+  }
+  function pCopy(t) {
+    var e = {};
+    Object.keys(t.e || {}).forEach(function (k) { e[k] = t.e[k]; });
+    return { c: [t.c[0], t.c[1]], e: e };
+  }
+  function pNorm(terms) {
+    var map = {}, order = [];
+    terms.forEach(function (t0) {
+      var t = pCopy(t0), k = pKey(t);
+      if (!map[k]) { map[k] = t; order.push(k); }
+      else map[k].c = fqAdd(map[k].c, t.c);
+    });
+    return order.map(function (k) { return map[k]; }).filter(function (t) { return t.c[0] !== 0; });
+  }
+  function pAddP(a, b, sign) {
+    var out = a.map(pCopy);
+    (b || []).forEach(function (t) {
+      var c = pCopy(t);
+      if (sign === -1) c.c = fqNeg(c.c);
+      out.push(c);
+    });
+    return pNorm(out);
+  }
+  function pMulP(a, b) {
+    var out = [];
+    a.forEach(function (x) {
+      b.forEach(function (y) {
+        var e = {};
+        Object.keys(x.e).forEach(function (k) { e[k] = x.e[k]; });
+        Object.keys(y.e).forEach(function (k) { e[k] = (e[k] || 0) + y.e[k]; });
+        out.push({ c: fqMul(x.c, y.c), e: e });
+      });
+    });
+    return pNorm(out);
+  }
+  function pMulN(a, k) {
+    return pNorm(a.map(function (t) { var c = pCopy(t); c.c = fqMul(c.c, k); return c; }));
+  }
+  function pDivMono(a, m) {
+    var out = [];
+    a.forEach(function (t0) {
+      var t = pCopy(t0), ok = true;
+      Object.keys(m.e).forEach(function (k) {
+        t.e[k] = (t.e[k] || 0) - m.e[k];
+        if (t.e[k] < 0) ok = false;
+      });
+      Object.keys(t.e).forEach(function (k) { if (!t.e[k]) delete t.e[k]; });
+      if (!ok) return;
+      t.c = fqDiv(t.c, m.c);
+      out.push(t);
+    });
+    return pNorm(out);
+  }
+  function pDeg(t) { var d = 0; Object.keys(t.e).forEach(function (k) { d += t.e[k]; }); return d; }
+  function pCmpT(a, b) {
+    var da = pDeg(a), db = pDeg(b);
+    if (da !== db) return db - da;
+    var keys = {};
+    Object.keys(a.e).forEach(function (k) { keys[k] = 1; });
+    Object.keys(b.e).forEach(function (k) { keys[k] = 1; });
+    var ks = Object.keys(keys).sort();
+    for (var i = 0; i < ks.length; i++) {
+      var av = a.e[ks[i]] || 0, bv = b.e[ks[i]] || 0;
+      if (av !== bv) return bv - av;
+    }
+    return 0;
+  }
+  function pToks(terms) {
+    var ts = pNorm(terms).slice().sort(pCmpT), out = [], first = true;
+    ts.forEach(function (t) {
+      var neg = t.c[0] < 0;
+      if (first) { if (neg) out.push(T('−')); }
+      else out.push(T(neg ? ' − ' : ' + '));
+      first = false;
+      var a = fqAbs(t.c);
+      var ks = Object.keys(t.e).filter(function (k) { return t.e[k]; }).sort();
+      if (a[1] !== 1) out.push(F(a[0], a[1]));
+      else if (!(a[0] === 1 && ks.length)) out.push(T(String(a[0])));
+      ks.forEach(function (k) {
+        if (t.e[k] === 1) out.push(T(k));
+        else out.push(PWT(k, t.e[k]));
+      });
+    });
+    if (first) out.push(T('0'));
+    return out;
+  }
+  function pMeta(terms) {
+    return pNorm(terms).slice().sort(pCmpT).map(function (t) {
+      return { c: [t.c[0], t.c[1]], e: t.e };
+    });
+  }
+  function pEvalNode(node) {
+    if (node.t === 'p') return pNorm(node.terms.map(function (t) {
+      return { c: FQ(t.c[0], t.c[1]), e: t.e };
+    }));
+    if (node.t === 'mul') return pMulP(pEvalNode(node.a), pEvalNode(node.b));
+    if (node.t === 'add') return pAddP(pEvalNode(node.a), pEvalNode(node.b), 1);
+    if (node.t === 'sub') return pAddP(pEvalNode(node.a), pEvalNode(node.b), -1);
+    if (node.t === 'div') {
+      var b = node.b.terms ? node.b : { terms: [{ c: [1, 1], e: node.b.e }] };
+      return pDivMono(pEvalNode(node.a), b.terms[0]);
+    }
+    if (node.t === 'scale') return pMulN(pEvalNode(node.a), FQ(node.k[0], node.k[1]));
+    throw new Error('알 수 없는 다항식 노드: ' + node.t);
+  }
+  function pnFromTerms(terms) {
+    return { t: 'p', terms: terms.map(function (t) { return { c: [t.c[0], t.c[1]], e: t.e }; }) };
+  }
+  function mono(c, e) { return { c: FQ(c[0], c[1] === undefined ? 1 : c[1]), e: e || {} }; }
+  function randMono(rng, vars, cmax, allowFrac) {
+    var e = {};
+    vars.forEach(function (v) { e[v] = rng.int(1, 3); });
+    var c = allowFrac && rng.next() < 0.3 ? FQ(rng.int(1, 4), rng.pick([2, 3])) : [rng.int(1, cmax), 1];
+    return mono(c, e);
+  }
+
+  /* ============================================================
+     중2-1 1. 유리수와 순환소수
+     ============================================================ */
+  function recurringParts(n, d) {
+    var intp = Math.floor(n / d), rem = n % d, seen = {}, digits = [], start = -1, guard = 0;
+    while (rem !== 0 && guard++ < 40) {
+      if (seen[rem] !== undefined) { start = seen[rem]; break; }
+      seen[rem] = digits.length;
+      rem *= 10;
+      digits.push(Math.floor(rem / d));
+      rem %= d;
+    }
+    if (rem === 0) return { int: intp, non: digits.join(''), rep: '' };
+    if (start < 0) return null;
+    return { int: intp, non: digits.slice(0, start).join(''), rep: digits.slice(start).join('') };
+  }
+  function g81aFracToRec(rng, count) {
+    var dens = [9, 11, 22, 33, 99, 999, 27, 37, 111];
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var d = rng.pick(dens), n = rng.int(1, d - 1);
+      if (gcdInt(n, d) !== 1) continue;
+      var rp = recurringParts(n, d);
+      if (!rp || !rp.rep) continue;
+      out.push(P([F(n, d), T('  →  순환소수로')],
+        [RECT(rp.int + '.' + rp.non, rp.rep)],
+        { f: 'recOf', n: n, d: d, non: rp.non, rep: rp.rep }));
+    }
+    return out;
+  }
+  function g81aRecToFrac(rng, count) {
+    var dens = [9, 11, 22, 33, 99, 999, 27, 37];
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var d = rng.pick(dens), n = rng.int(1, d - 1);
+      if (gcdInt(n, d) !== 1) continue;
+      var w = rng.next() < 0.35 ? rng.int(1, 9) : 0;
+      var val = FQ(w * d + n, d);
+      var rp = recurringParts(val[0], val[1]);
+      if (!rp || !rp.rep) continue;
+      out.push(P([RECT(rp.int + '.' + rp.non, rp.rep), T('  →  분수로')],
+        qToks(val, { mixed: true }),
+        { f: 'recToFrac', n: val[0], d: val[1], non: rp.non, rep: rp.rep, av: [[val[0], val[1]]] }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중2-1 2. 식의 계산
+     ============================================================ */
+  function g81bMonoMul(rng) {
+    var vars = rng.pick([['a'], ['x'], ['a', 'b'], ['x', 'y']]);
+    var f1 = randMono(rng, vars, 9), f2 = randMono(rng, vars, 9), f3 = randMono(rng, vars, 5, true);
+    var ans = pMulP(pMulP([f1], [f2]), [f3]);
+    var toks = pToks([f1]).concat([T(' × ')], [T('(')], pToks([f2]), [T(') × ')], pToks([f3]), [T(' =')]);
+    var node = { t: 'mul', a: { t: 'mul', a: pnFromTerms([f1]), b: pnFromTerms([f2]) }, b: pnFromTerms([f3]) };
+    return P(toks, pToks(ans), { f: 'polyop', ans: pMeta(ans), op: node });
+  }
+  function g81bMonoMulInt(rng) {
+    var vars = rng.pick([['x'], ['y'], ['a']]);
+    var f1 = randMono(rng, vars, 9), k = randSign(rng) * rng.int(2, 9);
+    var ans = pMulP([f1], [mono([k, 1], {})]);
+    var toks = pToks([f1]).concat([T(' × ('), T((k < 0 ? '−' : '') + Math.abs(k)), T(') =')]);
+    return P(toks, pToks(ans), {
+      f: 'polyop', ans: pMeta(ans),
+      op: { t: 'mul', a: pnFromTerms([f1]), b: pnFromTerms([mono([k, 1], {})]) }
+    });
+  }
+  function g81bMonoDiv(rng) {
+    var vars = rng.pick([['a'], ['x'], ['a', 'b'], ['x', 'y']]);
+    var b = randMono(rng, vars, 9, true);
+    var q = randMono(rng, vars, 9, true);
+    var a = pMulP([b], [q])[0];
+    var toks = pToks([a]).concat([T(' ÷ ')], pToks([b]), [T(' =')]);
+    return P(toks, pToks([q]), {
+      f: 'polyop', ans: pMeta([q]),
+      op: { t: 'div', a: pnFromTerms([a]), b: { terms: [{ c: [b.c[0], b.c[1]], e: b.e }] } }
+    });
+  }
+  function g81bPowerLaw(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var kind = rng.int(0, 2);
+      if (kind === 0) {
+        var base = rng.int(2, 5), e1 = rng.int(2, 9), e2 = rng.int(2, 9);
+        out.push(P([PWT(base, e1), T(' × '), PWT(base, e2), T(' =')], [PWT(base, e1 + e2)],
+          { f: 'powlaw', base: base, exps: [e1, e2], ansExp: e1 + e2 }));
+      } else if (kind === 1) {
+        var e3 = rng.int(2, 5), e4 = rng.int(2, 4), e5 = rng.int(2, 5), e6 = rng.int(2, 4);
+        if (e3 + e4 - e5 <= 0) e5 = e3 + e4 - 1;
+        if (e5 < 1) e5 = 1;
+        var v = rng.pick(['x', 'b', 'a']);
+        out.push(P([PWT(v, e3), T(' × '), PWT(v, e4), T(' ÷ '), PWT(v, e5), T(' =')],
+          [PWT(v, e3 + e4 - e5)],
+          { f: 'powlawVar', v: v, exps: [e3, e4, -e5], ansExp: e3 + e4 - e5 }));
+      } else {
+        var v2 = rng.pick(['x', 'y', 'a']);
+        var e7 = rng.int(2, 4), e8 = rng.int(2, 4), e9 = rng.int(2, 9);
+        out.push(P([T('('), PWT(v2, e7), T(')'), PWT('', e8), T(' × '), PWT(v2, e9), T(' =')],
+          [PWT(v2, e7 * e8 + e9)],
+          { f: 'powlawVar', v: v2, exps: [e7 * e8, e9], ansExp: e7 * e8 + e9 }));
+      }
+    }
+    return out;
+  }
+  function g81bPolyAddSub(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var vars = rng.pick([['x', 'y'], ['a', 'b'], ['x']]);
+      var p1 = [], p2 = [];
+      p1.push(mono([randSign(rng) * rng.int(2, 9), 1], vars[0] ? { x: 1 } : {}));
+      if (vars.length > 1) p1.push(mono([rng.int(2, 9), 1], { y: 1 }));
+      p1.push(mono([rng.int(2, 9), 1], {}));
+      p2.push(mono([randSign(rng) * rng.int(2, 9), 1], { x: 1 }));
+      if (vars.length > 1) p2.push(mono([-rng.int(2, 9), 1], { y: 1 }));
+      p2.push(mono([-rng.int(2, 9), 1], {}));
+      var sign = rng.next() < 0.5 ? 1 : -1;
+      var ans = pAddP(p1, p2, sign);
+      var toks = [T('(')].concat(pToks(p1), [T(') ' + (sign === 1 ? '+ ' : '− ') + '(')], pToks(p2), [T(') =')]);
+      out.push(P(toks, pToks(ans), {
+        f: 'polyop', ans: pMeta(ans),
+        op: { t: sign === 1 ? 'add' : 'sub', a: pnFromTerms(p1), b: pnFromTerms(p2) }
+      }));
+    }
+    return out;
+  }
+  function g81bPolyScale(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var p1 = [mono([rng.int(2, 9), 1], { x: 2 }), mono([randSign(rng) * rng.int(2, 9), 1], { x: 1 }),
+        mono([randSign(rng) * rng.int(2, 9), 1], {})];
+      var k = randSign(rng) * rng.int(2, 9);
+      var ans = pMulN(p1, [k, 1]);
+      var toks = [T('(')].concat(pToks(p1), [T(') × ('), T((k < 0 ? '−' : '') + Math.abs(k)), T(') =')]);
+      out.push(P(toks, pToks(ans), {
+        f: 'polyop', ans: pMeta(ans),
+        op: { t: 'mul', a: pnFromTerms(p1), b: pnFromTerms([mono([k, 1], {})]) }
+      }));
+    }
+    return out;
+  }
+  function g81bExpand(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var a = randSign(rng) * rng.int(1, 5), b = randSign(rng) * rng.int(1, 7),
+        c = randSign(rng) * rng.int(1, 4), d = randSign(rng) * rng.int(1, 9);
+      var f1 = [mono([a, 1], { x: 1 }), mono([b, 1], { y: 1 })];
+      var f2 = [mono([c, 1], { x: 1 }), mono([d, 1], { y: 1 })];
+      var ans = pMulP(f1, f2);
+      var toks = [T('(')].concat(pToks(f1), [T(')(')], pToks(f2), [T(') =')]);
+      out.push(P(toks, pToks(ans), {
+        f: 'polyop', ans: pMeta(ans),
+        op: { t: 'mul', a: pnFromTerms(f1), b: pnFromTerms(f2) }
+      }));
+    }
+    return out;
+  }
+  function g81bMixedExpr(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var kind = rng.int(0, 1);
+      if (kind === 0) {
+        /* −3x(x + 2y) − 4y(2x − 5y) + 2(−x² + 2xy − 3y²) */
+        var a = rng.int(2, 5), b = rng.int(1, 6), c = rng.int(2, 5), d = rng.int(1, 6), k = rng.int(1, 3);
+        var t1 = [{ c: [-a, 1], e: { x: 1 } }];
+        var p1 = [{ c: [1, 1], e: { x: 1 } }, { c: [b, 1], e: { y: 1 } }];
+        var t2 = [{ c: [-c, 1], e: { y: 1 } }];
+        var p2 = [{ c: [2, 1], e: { x: 1 } }, { c: [-d, 1], e: { y: 1 } }];
+        var p3 = [{ c: [-1, 1], e: { x: 2 } }, { c: [2, 1], e: { x: 1, y: 1 } }, { c: [-3, 1], e: { y: 2 } }];
+        var term1 = pMulP(t1, p1), term2 = pMulP(t2, p2), term3 = pMulN(p3, [k, 1]);
+        var ans = pAddP(pAddP(term1, term2, 1), term3, 1);
+        var toks = pToks(t1).concat([T('(')], pToks(p1), [T(') ')], pToks(t2), [T('(')], pToks(p2),
+          [T(') + '), T(String(k)), T('(')], pToks(p3), [T(') =')]);
+        out.push(P(toks, pToks(ans), {
+          f: 'polyop', ans: pMeta(ans),
+          op: {
+            t: 'add', a: {
+              t: 'add',
+              a: { t: 'mul', a: pnFromTerms(t1), b: pnFromTerms(p1) },
+              b: { t: 'mul', a: pnFromTerms(t2), b: pnFromTerms(p2) }
+            }, b: { t: 'scale', a: pnFromTerms(p3), k: [k, 1] }
+          }
+        }));
+      } else {
+        /* (6x²y² − 3xy + 9x²y²) ÷ 3xy 같은 나눗셈 */
+        var m = mono([rng.int(2, 5), 1], { x: 1, y: 1 });
+        var q1 = mono([rng.int(2, 6), 1], { x: 1, y: 1 });
+        var q2 = mono([rng.int(2, 6), 1], {});
+        var q3 = mono([rng.int(2, 6), 1], { x: 1 });
+        var poly = pMulP([m], pAddP([q1, q2, q3], [], 1));
+        var toks2 = [T('(')].concat(pToks(poly), [T(') ÷ ')], pToks([m]), [T(' =')]);
+        out.push(P(toks2, pToks([q1, q2, q3]), {
+          f: 'polyop', ans: pMeta([q1, q2, q3]),
+          op: { t: 'div', a: pnFromTerms(poly), b: { terms: [{ c: [m.c[0], m.c[1]], e: m.e }] } }
+        }));
+      }
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중2-1 3. 연립일차방정식
+     ============================================================ */
+  function g81cTwoVar(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var A = rng.int(2, 7), B = rng.int(2, 7);
+      if (gcdInt(A, B) !== 1) continue;
+      var x0 = rng.int(1, 9), y0 = rng.int(1, 9);
+      var C = A * x0 + B * y0;
+      var sols = [];
+      for (var x = 1; x * A < C; x++) {
+        var rest = C - A * x;
+        if (rest % B === 0 && rest / B > 0) sols.push([x, rest / B]);
+      }
+      if (sols.length < 2 || sols.length > 6) continue;
+      var toks = [T(A + 'x + ' + B + 'y = ' + C + '  (x, y는 양의 정수)')];
+      var ansText = sols.map(function (s) { return '(' + s[0] + ', ' + s[1] + ')'; }).join(', ');
+      out.push(P(toks, [T(ansText)], { f: 'dioph', A: A, B: B, C: C, sols: sols }));
+    }
+    return out;
+  }
+  function g81cSystem(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 80 && out.length < count; t++) {
+      var kind = rng.int(0, 2);
+      var x0 = randSign(rng) * rng.int(1, 9), y0 = randSign(rng) * rng.int(1, 9);
+      var rows;
+      if (kind === 0) {
+        var a1 = rng.int(1, 5), b1 = randSign(rng) * rng.int(1, 5);
+        var a2 = randSign(rng) * rng.int(1, 5), b2 = rng.int(1, 5);
+        if (a1 * b2 - a2 * b1 === 0) continue;
+        var c1 = a1 * x0 + b1 * y0, c2 = a2 * x0 + b2 * y0;
+        rows = [linToks([[[a1, 1], 'x'], [[b1, 1], 'y']]).concat([T(' = ' + c1)]),
+          linToks([[[a2, 1], 'x'], [[b2, 1], 'y']]).concat([T(' = ' + c2)])];
+      } else if (kind === 1) {
+        /* 한 식이 x = □y + □ 꼴 */
+        var co = rng.int(1, 4), cn = randSign(rng) * rng.int(1, 5), kk = rng.int(1, 3);
+        if (co * kk - cn === 0) continue;
+        var cA = co * x0 + cn * y0;
+        var row2 = [T('x = ')].concat(linToks([[[-kk, 1], 'y'], [[x0 + kk * y0, 1], '']]));
+        rows = [linToks([[[co, 1], 'x'], [[cn, 1], 'y']]).concat([T(' = ' + cA)]), row2];
+      } else {
+        /* 소수 계수 */
+        var d1 = FQ(rng.int(1, 9), 10), e1 = FQ(randSign(rng) * rng.int(1, 9), 10);
+        var d2 = FQ(randSign(rng) * rng.int(1, 9), 10), e2 = FQ(rng.int(1, 9), 10);
+        var det = fqSub(fqMul(d1, e2), fqMul(d2, e1));
+        if (det[0] === 0) continue;
+        var q1 = fqAdd(fqMul(d1, [x0, 1]), fqMul(e1, [y0, 1]));
+        var q2 = fqAdd(fqMul(d2, [x0, 1]), fqMul(e2, [y0, 1]));
+        var s1 = decStr(q1), s2 = decStr(q2);
+        if (!s1 || !s2) continue;
+        rows = [linToks([[d1, 'x'], [e1, 'y']]).concat([T(' = ' + s1)]),
+          linToks([[d2, 'x'], [e2, 'y']]).concat([T(' = ' + s2)])];
+      }
+      var eqs = [];
+      if (kind === 0) {
+        eqs = [[[a1, 1], [b1, 1], [c1, 1]], [[a2, 1], [b2, 1], [c2, 1]]];
+      } else if (kind === 1) {
+        eqs = [[[co, 1], [cn, 1], [cA, 1]], [[1, 1], [kk, 1], [x0 + kk * y0, 1]]];
+      } else {
+        eqs = [[[d1[0], d1[1]], [e1[0], e1[1]], [q1[0], q1[1]]],
+          [[d2[0], d2[1]], [e2[0], e2[1]], [q2[0], q2[1]]]];
+      }
+      out.push(P([SYST(rows)], [T('x = ' + (x0 < 0 ? '−' + Math.abs(x0) : x0) + ', y = ' +
+        (y0 < 0 ? '−' + Math.abs(y0) : y0))], {
+        f: 'sys', av: [[x0, 1], [y0, 1]], sol: [x0, y0], eqs: eqs
+      }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중2-1 4. 일차함수와 일차방정식
+     ============================================================ */
+  function lineToks(t, m, b) {
+    if (t === 'x') return [T('x = ')].concat(qToks(m));
+    return [T('y = ')].concat(linToks([[m, 'x'], [b, '']]));
+  }
+  function g81dLine(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var kind = rng.int(0, 5), toks, t2, m, b, pts, m0 = null;
+      if (kind === 0) {
+        var k = randSign(rng) * rng.int(1, 9), y = randSign(rng) * rng.int(1, 9);
+        toks = [T('점 (' + k + ', ' + y + ')을 지나고 x축에 수직인 직선')];
+        t2 = 'x'; m = [k, 1]; b = [0, 1]; pts = [[k, y]];
+      } else if (kind === 1) {
+        var k2 = randSign(rng) * rng.int(1, 9), y2 = randSign(rng) * rng.int(1, 9);
+        toks = [T('점 (' + k2 + ', ' + y2 + ')를 지나고 y축에 수직인 직선')];
+        t2 = 'y'; m = [0, 1]; b = [y2, 1]; pts = [[k2, y2]]; m0 = [0, 1];
+      } else if (kind === 2) {
+        var m1 = randSign(rng) * rng.int(1, 5), x1 = randSign(rng) * rng.int(1, 9);
+        var y1 = randSign(rng) * rng.int(1, 9);
+        var bb = fqSub([y1, 1], fqMul([m1, 1], [x1, 1]));
+        toks = [T('기울기가 ' + m1 + '이고 y절편이 ' + (bb[1] === 1 ? bb[0] : '') )];
+        toks = [T('기울기가 ' + m1 + '이고 y절편이 ' + (bb[1] === 1 ? bb[0] : bb[0] + '/' + bb[1]) + '인 직선')];
+        t2 = 'y'; m = [m1, 1]; b = bb; pts = [[0, bb[0] / bb[1]]]; m0 = [m1, 1];
+        if (bb[1] !== 1) continue;
+      } else if (kind === 3) {
+        var xa = randSign(rng) * rng.int(1, 9), yb = randSign(rng) * rng.int(1, 9);
+        if (xa === 0 || yb === 0) continue;
+        var mm = fqDiv([-yb, 1], [xa, 1]);
+        toks = [T('x절편이 ' + xa + ', y절편이 ' + yb + '인 직선')];
+        t2 = 'y'; m = mm; b = [yb, 1]; pts = [[xa, 0], [0, yb]];
+      } else if (kind === 4) {
+        var x1b = randSign(rng) * rng.int(1, 9), y1b = randSign(rng) * rng.int(1, 9);
+        var x2b = x1b + randSign(rng) * rng.int(1, 6), y2b = y1b + randSign(rng) * rng.int(1, 6);
+        if (x1b === x2b) continue;
+        var m4 = fqDiv([y2b - y1b, 1], [x2b - x1b, 1]);
+        var b4 = fqSub([y1b, 1], fqMul(m4, [x1b, 1]));
+        toks = [T('두 점 (' + x1b + ', ' + y1b + '), (' + x2b + ', ' + y2b + ')를 지나는 직선')];
+        t2 = 'y'; m = m4; b = b4; pts = [[x1b, y1b], [x2b, y2b]];
+      } else {
+        var p1 = randSign(rng) * rng.int(1, 5), q1 = randSign(rng) * rng.int(1, 9);
+        var cc = q1;   /* y = p1 x + q1 의 y절편 */
+        toks = [T('일차함수 y = ' + p1 + 'x ' + (q1 < 0 ? '− ' + Math.abs(q1) : '+ ' + q1) +
+          '의 그래프와 y축에서 만나고 x축에 평행한 직선')];
+        t2 = 'y'; m = [0, 1]; b = [cc, 1]; pts = [[0, cc]]; m0 = [0, 1];
+      }
+      var ansToks = lineToks(t2, m, b);
+      out.push(P(toks, ansToks, {
+        f: 'line', t: t2, m: [m[0], m[1]], b: [b[0], b[1]],
+        pts: pts.map(function (p) { return [p[0], p[1]]; }),
+        m0: m0 ? [m0[0], m0[1]] : null
+      }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중3-1 1. 제곱근과 실수
+     ============================================================ */
+  function exactSqrt(q) {
+    var n = Math.round(Math.sqrt(q[0])), d = Math.round(Math.sqrt(q[1]));
+    if (n * n === q[0] && d * d === q[1]) return FQ(n, d);
+    return null;
+  }
+  function sqrtToks(q) { return [SQT(qToks(q))]; }
+  function g91aCalc(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 40 && out.length < count; t++) {
+      var kind = rng.int(0, 3), a, v, toks, exT;
+      if (kind === 0) {
+        a = rng.next() < 0.5 ? FQ(rng.int(2, 40), rng.pick([10, 100])) : FQ(rng.int(1, 20), rng.pick([1, 4, 9]));
+        v = a;
+        toks = [T('(')].concat(sqrtToks(a), [T(')'), T('² =')]);
+        exT = 'sqpow';
+      } else if (kind === 1) {
+        a = FQ(rng.int(1, 20), rng.pick([1, 2, 5, 10]));
+        v = fqNeg(a);
+        toks = [T('−(')].concat(sqrtToks(a), [T(')'), T('² =')]);
+        exT = 'negsqpow';
+      } else if (kind === 2) {
+        a = FQ(rng.int(2, 40), rng.pick([1, 4, 10, 100]));
+        v = a;
+        toks = [T('(−')].concat(sqrtToks(a), [T(')'), T('² =')]);
+        exT = 'negsqpow2';
+      } else {
+        var k = rng.int(2, 15);
+        a = [k, 1];
+        v = [k, 1];
+        toks = [SQT([T('(−' + k + ')²')]), T(' =')];
+        exT = 'sqofsquare';
+      }
+      out.push(P(toks, qToks(v), {
+        f: 'sqcalc', t: exT, a: [a[0], a[1]], av: [[v[0], v[1]]]
+      }));
+    }
+    return out;
+  }
+  function g91aRoots(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var kind = rng.int(0, 1), r, given;
+      if (kind === 0) {
+        var q = rng.pick([2, 3, 4, 5, 6, 7, 8, 9, 10]), n = rng.int(1, q * 2 - 1);
+        r = FQ(n, q);
+        if (fqCmp(r, [1, 1]) > 0) { r = FQ(rng.int(1, q - 1), q); }
+      } else {
+        r = [rng.int(2, 25), 1];
+      }
+      given = fqMul(r, r);
+      var toks = [SQT(qToks(given)), T('의 제곱근  →')];
+      out.push(P(toks, [T('±')].concat(qToks(r)), { f: 'sqroot', r: [r[0], r[1]], given: [given[0], given[1]] }));
+    }
+    return out;
+  }
+  function g91aRadical(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 40 && out.length < count; t++) {
+      var a = rng.next() < 0.5 ? FQ(rng.int(1, 19), rng.pick([1, 2, 3])) : FQ(rng.int(2, 20), 1);
+      if (exactSqrt(a)) continue;   /* 근호가 필요 없는 수는 뺀다 */
+      out.push(P(qToks(a, { mixed: true }).concat([T('의 제곱근을 근호로  →')]),
+        [T('±')].concat(sqrtToks(a)), { f: 'sqradical', a: [a[0], a[1]] }));
+    }
+    return out;
+  }
+  function g91aSimplify(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 40 && out.length < count; t++) {
+      var r = rng.next() < 0.5 ? [rng.int(2, 30), 1] : FQ(rng.int(11, 99), 10);
+      var given = fqMul(r, r);
+      var s = decStr(given);
+      if (!s || !decStr(r)) continue;
+      out.push(P([SQT([T(s)]), T(' =')], [T(decStr(r))],
+        { f: 'sqsimp', given: [given[0], given[1]], av: [[r[0], r[1]]] }));
+    }
+    return out;
+  }
+  function g91aCompare(rng, count) {
+    var out = [];
+    var factors = [0.5, 0.6, 0.75, 0.8, 0.9, 1.1, 1.25, 1.5, 2];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var kind = rng.int(0, 2);
+      var base = rng.pick([2, 3, 5, 6, 7, 8, 10, 11, 12, 15, 18, 20]);
+      var aQ = kind === 0 ? FQ(base, rng.pick([10, 100])) : [base, 1];
+      if (exactSqrt(aQ)) continue;
+      var root = Math.sqrt(aQ[0] / aQ[1]);
+      if (kind === 2) {
+        var bQ = [Math.max(2, Math.round(base * rng.pick(factors))), 1];
+        if (exactSqrt(bQ) || bQ[0] === base) continue;
+        out.push(P(sqrtToks(aQ).concat([T(' '), BOX()], sqrtToks(bQ)),
+          [T(fqCmp(aQ, bQ) > 0 ? '>' : '<')],
+          { f: 'sqcmp', mode: 2, a: [aQ[0], aQ[1]], b: [bQ[0], 1] }));
+      } else {
+        var bval = Math.round(root * rng.pick(factors) * 100) / 100;
+        if (bval <= 0) continue;
+        var b = fqFromDec(String(bval));
+        if (fqCmp(aQ, fqMul(b, b)) === 0) continue;
+        out.push(P(sqrtToks(aQ).concat([T(' '), BOX(), T(' ')], qToks(b)),
+          [T(fqCmp(aQ, fqMul(b, b)) > 0 ? '>' : '<')],
+          { f: 'sqcmp', a: [aQ[0], aQ[1]], b: [b[0], b[1]] }));
+      }
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중3-1 2. 근호를 포함한 식의 계산
+     ============================================================ */
+  function radSimplify(n) {
+    var c = 1, m = n, p = 2;
+    while (p * p <= m) {
+      while (m % (p * p) === 0) { c *= p; m /= p * p; }
+      p++;
+    }
+    return { c: c, r: m };
+  }
+  function radOf(n) { var s = radSimplify(n); return { c: [s.c, 1], r: s.r }; }
+  function radMul(A, B) {
+    var s = radSimplify(A.r * B.r);
+    return { c: fqMul(fqMul(A.c, B.c), [s.c, 1]), r: s.r };
+  }
+  function radDiv(A, B) {
+    var s = radSimplify(A.r * B.r);
+    return { c: fqMul(fqDiv(A.c, B.c), FQ(s.c, B.r)), r: s.r };
+  }
+  function radNeg(A) { return { c: fqNeg(A.c), r: A.r }; }
+  function radNorm(list) {
+    var map = {}, order = [];
+    list.forEach(function (t) {
+      if (!map[t.r]) { map[t.r] = { c: [0, 1], r: t.r }; order.push(t.r); }
+      map[t.r].c = fqAdd(map[t.r].c, t.c);
+    });
+    order.sort(function (a, b) { return a - b; });
+    return order.map(function (r) { return map[r]; }).filter(function (t) { return t.c[0] !== 0; });
+  }
+  function radToks(terms) {
+    var ts = radNorm(terms), out = [], first = true;
+    ts.forEach(function (t) {
+      var neg = t.c[0] < 0;
+      if (first) { if (neg) out.push(T('−')); }
+      else out.push(T(neg ? ' − ' : ' + '));
+      first = false;
+      var a = fqAbs(t.c);
+      if (t.r === 1) {
+        if (a[1] !== 1) out.push(F(a[0], a[1]));
+        else out.push(T(String(a[0])));
+      } else if (a[1] !== 1) {
+        var ntok = a[0] === 1 ? [] : [T(String(a[0]))];
+        out.push(FXT(ntok.concat([SQT([T(String(t.r))])]), [T(String(a[1]))]));
+      } else {
+        if (a[0] !== 1) out.push(T(String(a[0])));
+        out.push(SQT([T(String(t.r))]));
+      }
+    });
+    if (first) out.push(T('0'));
+    return out;
+  }
+  function radMeta(terms) {
+    return radNorm(terms).map(function (t) { return { c: [t.c[0], t.c[1]], r: t.r }; });
+  }
+  function g91bMulDiv(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var kind = rng.int(0, 2);
+      var n1 = rng.pick([2, 3, 5, 6, 7, 8, 10, 12, 18, 20, 27, 45, 48, 50, 75, 98]);
+      var n2 = rng.pick([2, 3, 5, 6, 7, 8, 10, 12, 18, 20, 27, 45, 48, 50, 75, 98]);
+      var A = radOf(n1), B = radOf(n2), ans, toks, opNode;
+      if (kind === 0) {
+        ans = radMul(A, B);
+        toks = [SQT([T(String(n1))]), T(' × '), SQT([T(String(n2))]), T(' =')];
+        opNode = { t: 'mul', a: radMeta([A]), b: radMeta([B]) };
+      } else if (kind === 1) {
+        ans = radDiv(A, B);
+        toks = [SQT([T(String(n1))]), T(' ÷ '), SQT([T(String(n2))]), T(' =')];
+        opNode = { t: 'div', a: radMeta([A]), b: radMeta([B]) };
+      } else {
+        var c1 = rng.int(2, 6), c2 = rng.int(2, 6);
+        var X = { c: fqMul([c1, 1], A.c), r: A.r }, Y = { c: fqMul([c2, 1], B.c), r: B.r };
+        ans = radDiv(X, Y);
+        toks = pToks([{ c: X.c, e: {} }]).concat([SQT([T(String(X.r))]), T(' ÷ ')],
+          pToks([{ c: Y.c, e: {} }]), [SQT([T(String(Y.r))]), T(' =')]);
+        opNode = { t: 'div', a: radMeta([X]), b: radMeta([Y]) };
+      }
+      out.push(P(toks, radToks([ans]),
+        { f: 'radop', op: kind === 2 ? 'div' : (kind === 0 ? 'mul' : 'div'), a: radMeta(kind === 0 ? [A] : [A]), b: radMeta(kind === 0 ? [B] : [B]), ans: radMeta([ans]), node: opNode }));
+    }
+    return out;
+  }
+  function g91bAddSub(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var n = rng.pick([8, 12, 18, 20, 27, 45, 50, 72, 98, 108, 128, 200]);
+      var A = radOf(n);
+      var c2 = rng.int(1, 8), c3 = rng.int(1, 8);
+      var T1 = { c: A.c, r: A.r }, T2 = { c: [c2, 1], r: A.r }, T3 = { c: [-c3, 1], r: A.r };
+      var ans = radNorm([T1, T2, T3]);
+      var toks = [SQT([T(String(n))]), T(' + ')];
+      if (c2 !== 1) toks.push(T(String(c2)));
+      toks.push(SQT([T(String(A.r))]), T(' − '));
+      if (c3 !== 1) toks.push(T(String(c3)));
+      toks.push(SQT([T(String(A.r))]), T(' ='));
+      out.push(P(toks, radToks(ans), {
+        f: 'radop', a: radMeta([T1]), b: radMeta([T2, T3]), ans: radMeta(ans),
+        node: { t: 'add', a: radMeta([T1]), b: { t: 'add', a: radMeta([T2]), b: radMeta([T3]) } }
+      }));
+    }
+    return out;
+  }
+  function g91bSimplifyArb(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var n = rng.pick([8, 12, 18, 20, 27, 32, 45, 48, 50, 54, 63, 72, 75, 80, 98, 108, 112, 147, 200, 243, 300, 500]);
+      var s = radOf(n);
+      out.push(P([SQT([T(String(n))]), T(' =')], radToks([s]),
+        { f: 'radsimp', n: n, ans: radMeta([s]) }));
+    }
+    return out;
+  }
+  function g91bRationalize(rng, count) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      var kind = rng.int(0, 2);
+      if (kind === 0) {
+        var d = rng.pick([2, 3, 5, 6, 7]);
+        var n = rng.int(2, 9);
+        var ans = radDiv({ c: [n, 1], r: 1 }, { c: [1, 1], r: d });
+        out.push(P([T(String(n)), T(' ÷ '), SQT([T(String(d))]), T('  →  분모를 유리화')], radToks([ans]),
+          { f: 'radratz', n: n, d: d, ans: radMeta([ans]) }));
+      } else if (kind === 1) {
+        /* 1 / (a − b√2) = (a + b√2) / (a² − 2b²) */
+        var a = rng.int(2, 6), b = rng.int(1, 4);
+        var den = [{ c: [a, 1], r: 1 }, { c: [-b, 1], r: 2 }];
+        var den2 = a * a - 2 * b * b;
+        var ans2 = radNorm([{ c: FQ(a, den2), r: 1 }, { c: FQ(b, den2), r: 2 }]);
+        out.push(P([FXT([T('1')], radToks(den)), T('  →  분모를 유리화')], radToks(ans2),
+          { f: 'radratz2', a: a, b: b, ans: radMeta(ans2) }));
+      } else {
+        var m = rng.pick([42, 18, 54, 24, 60, 12, 72, 50]);
+        var dd = rng.pick([2, 3, 5, 6, 7]);
+        var v = radDiv({ c: [1, 1], r: m }, { c: [1, 1], r: dd });
+        out.push(P([T('−')].concat([SQT([T(String(m))])], [T(' ÷ ')], [SQT([T(String(dd))])], [T(' =')]),
+          radToks([radNeg(v)]), { f: 'radratz3', m: m, d: dd, ans: radMeta([radNeg(v)]) }));
+      }
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중3-1 3. 다항식의 곱셈과 인수분해
+     ============================================================ */
+  function g91cExpand(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 60 && out.length < count; t++) {
+      var kind = rng.int(0, 3), f1, f2, toks, ans;
+      if (kind === 0) {
+        var a = randSign(rng) * rng.int(1, 5), b = randSign(rng) * rng.int(1, 5);
+        if (!a || !b) continue;
+        f1 = [mono([a, 1], { x: 1 }), mono([b, 1], { y: 1 })];
+        toks = [T('(')].concat(pToks(f1), [T(')'), T('² =')]);
+        ans = pMulP(f1, f1);
+        out.push(P(toks, pToks(ans), { f: 'expand', fac: [pMeta(f1), pMeta(f1)], ans: pMeta(ans) }));
+        continue;
+      } else if (kind === 1) {
+        var a2 = randSign(rng) * rng.int(2, 6), b2 = rng.int(1, 9);
+        f1 = [mono([a2, 1], { x: 1 }), mono([-b2, 1], {})];
+        f2 = [mono([a2, 1], { x: 1 }), mono([b2, 1], {})];
+        toks = [T('(')].concat(pToks(f1), [T(')(')], pToks(f2), [T(') =')]);
+        ans = pMulP(f1, f2);
+        out.push(P(toks, pToks(ans), { f: 'expand', fac: [pMeta(f1), pMeta(f2)], ans: pMeta(ans) }));
+        continue;
+      } else if (kind === 2) {
+        var p = rng.int(1, 9), q = rng.int(1, 9);
+        if (p === q) q = q + 1;
+        f1 = [mono([1, 1], { x: 1 }), mono([-p, 1], {})];
+        f2 = [mono([1, 1], { x: 1 }), mono([-q, 1], {})];
+        toks = [T('(')].concat(pToks(f1), [T(')(')], pToks(f2), [T(') =')]);
+        ans = pMulP(f1, f2);
+        out.push(P(toks, pToks(ans), { f: 'expand', fac: [pMeta(f1), pMeta(f2)], ans: pMeta(ans) }));
+        continue;
+      }
+      var a3 = rng.int(1, 4), b3 = rng.int(1, 5), c3 = rng.int(1, 4), d3 = rng.int(1, 6);
+      f1 = [mono([a3, 1], { x: 1 }), mono([-b3, 1], { y: 1 })];
+      f2 = [mono([c3, 1], { x: 1 }), mono([d3, 1], { y: 1 })];
+      toks = [T('(')].concat(pToks(f1), [T(')(')], pToks(f2), [T(') =')]);
+      ans = pMulP(f1, f2);
+      out.push(P(toks, pToks(ans), { f: 'expand', fac: [pMeta(f1), pMeta(f2)], ans: pMeta(ans) }));
+    }
+    return out;
+  }
+  function samePoly(a, b) {
+    var A = pMeta(a), B = pMeta(b);
+    return JSON.stringify(A) === JSON.stringify(B);
+  }
+  function facToks(factors) {
+    var out = [];
+    for (var i = 0; i < factors.length; i++) {
+      if (i && samePoly(factors[0], factors[i]) && i === 1 && factors.length === 2) break;
+      out.push(T('('));
+      out = out.concat(pToks(factors[i]));
+      out.push(T(')'));
+    }
+    if (factors.length === 2 && samePoly(factors[0], factors[1])) {
+      out.push(T('²'));
+    }
+    return out;
+  }
+  function g91cFactorize(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 80 && out.length < count; t++) {
+      var kind = rng.int(0, 3), fac, problem, toks;
+      if (kind === 0) {   /* 공통인수 */
+        var k = rng.int(2, 6), v = rng.pick(['x', 'a', 'b']);
+        var m = mono([k, 1], (function () { var e = {}; e[v] = 1; return e; })());
+        var p = [mono([1, 1], (function () { var e = {}; e[v] = 1; return e; })()),
+          mono([randSign(rng) * rng.int(1, 7), 1], {})];
+        problem = pMulP([m], p);
+        fac = { outer: [m], inner: p };
+        toks = pToks(problem).concat([T(' =')]);
+        var ansT = pToks([m]).concat([T('(')], pToks(p), [T(')')]);
+        out.push(P(toks, ansT, { f: 'factor', problem: pMeta(problem), fac: [pMeta([m]), pMeta(p)] }));
+        continue;
+      } else if (kind === 1) {   /* 완전제곱식 */
+        var a = rng.int(1, 5), b = rng.int(1, 7), sg = rng.next() < 0.5 ? -1 : 1;
+        if (gcdInt(a, b) !== 1) continue;
+        fac = [[mono([a, 1], { x: 1 }), mono([sg * b, 1], {})],
+          [mono([a, 1], { x: 1 }), mono([sg * b, 1], {})]];
+      } else if (kind === 2) {   /* 합차 */
+        var a2 = rng.int(1, 5), b2 = rng.int(1, 6), gd = 0, gg = 0;
+        while (gcdInt(a2, b2) !== 1 && gg++ < 30) { b2 = rng.int(1, 6); }
+        if (gcdInt(a2, b2) !== 1) continue;
+        fac = [[mono([a2, 1], { x: 1 }), mono([-b2, 1], {})],
+          [mono([a2, 1], { x: 1 }), mono([b2, 1], {})]];
+      } else {   /* ax² + bx + c */
+        var p1 = rng.int(1, 3), q1 = rng.int(1, 5), p2 = rng.int(1, 3), q2 = rng.int(1, 5);
+        var s1 = rng.next() < 0.5 ? -1 : 1, s2 = rng.next() < 0.5 ? -1 : 1;
+        fac = [[mono([p1, 1], { x: 1 }), mono([s1 * q1, 1], {})],
+          [mono([p2, 1], { x: 1 }), mono([s2 * q2, 1], {})]];
+      }
+      problem = pMulP(pMulP(fac[0], fac[1]), [mono([1, 1], {})]);
+      toks = pToks(problem).concat([T(' =')]);
+      out.push(P(toks, facToks(fac), { f: 'factor', problem: pMeta(problem), fac: [pMeta(fac[0]), pMeta(fac[1])] }));
+    }
+    return out;
+  }
+
+  /* ============================================================
+     중3-1 4. 이차방정식
+     ============================================================ */
+  function quadMeta(A, B, C, roots) {
+    return {
+      f: 'quad', A: [A[0], A[1]], B: [B[0], B[1]], C: [C[0], C[1]],
+      roots: roots.map(function (r) { return { p: [r.p[0], r.p[1]], q: [r.q[0], r.q[1]], r: r.r }; })
+    };
+  }
+  function quadAns(r1, r2) {
+    if (r1.q[0] === 0) {
+      return [T('→ x = ')].concat(qToks(r1.p), [T(', x = ')], qToks(r2.p));
+    }
+    var p = r1.p, q = fqAbs(r1.q), r = r1.r;
+    var L = lcmInt(p[1], q[1]);
+    var a = [p[0] * (L / p[1]), 1], b = [q[0] * (L / q[1]), 1];
+    var num;
+    if (a[0] === 0) {
+      num = [T('± ')];
+      if (b[0] !== 1) num.push(T(String(b[0])));
+      num.push(SQT([T(String(r))]));
+    } else {
+      num = qToks(a).concat([T(' ± ')]);
+      if (b[0] !== 1) num.push(T(String(b[0])));
+      num.push(SQT([T(String(r))]));
+    }
+    if (L === 1) return [T('→ x = ')].concat(num);
+    return [T('→ x = '), FXT(num, [T(String(L))])];
+  }
+  function quadToks(A, B, C) {
+    /* Ax² + Bx + C = 0 의 문제 표시 */
+    var out = [];
+    var a = A[1] === 1 ? (A[0] === 1 ? '' : String(A[0])) : null;
+    if (a === null) out.push(FQ(A[0], A[1]) && F(Math.abs(A[0]), A[1]));
+    else out.push(T(a));
+    out.push(T('x² '));
+    if (B[0] !== 0) {
+      var bs = B[1] === 1 ? String(Math.abs(B[0])) : decStr(B) !== null ? decStr(fqAbs(B)) :
+        Math.abs(B[0]) + '/' + B[1];
+      out.push(T(B[0] < 0 ? '− ' : '+ '));
+      if (!(Math.abs(B[0]) === 1 && B[1] === 1)) out.push(T(bs));
+      out.push(T('x '));
+    }
+    if (C[0] !== 0) {
+      var cs = C[1] === 1 ? String(Math.abs(C[0])) : decStr(C) !== null ? decStr(fqAbs(C)) :
+        Math.abs(C[0]) + '/' + C[1];
+      out.push(T(C[0] < 0 ? '− ' : '+ '), T(cs), T(' '));
+    }
+    out.push(T('= 0'));
+    return out;
+  }
+  function g91dQuadratic(rng, count) {
+    var out = [];
+    for (var t = 0; t < count * 80 && out.length < count; t++) {
+      var kind = rng.int(0, 4);
+      if (kind === 0) {   /* Ax² − C = 0  (근이 유리수) */
+        var a0 = rng.int(2, 9), pd = rng.pick([1, 1, 2]);
+        if (pd === 2) { var a2x = rng.int(2, 9) * 4; a0 = a2x; }
+        var pn = rng.int(1, 7);
+        var r0 = FQ(pn, pd);
+        var A0 = [a0, 1], C0 = fqMul([a0, 1], fqMul(r0, r0));
+        C0 = [C0[0], C0[1]];
+        if (C0[1] !== 1) continue;
+        var roots0 = [{ p: r0, q: [0, 1], r: 1 }, { p: fqNeg(r0), q: [0, 1], r: 1 }];
+        var q0 = quadToks(A0, [0, 1], fqNeg(C0));
+        out.push(P(q0, quadAns(roots0[0], roots0[1]), quadMeta(A0, [0, 1], fqNeg(C0), roots0)));
+        continue;
+      } else if (kind === 1) {   /* x² + Bx = 0 */
+        var B1 = randSign(rng) * rng.int(2, 9);
+        var roots1 = [{ p: [0, 1], q: [0, 1], r: 1 }, { p: [-B1, 1], q: [0, 1], r: 1 }];
+        out.push(P(quadToks([1, 1], [B1, 1], [0, 1]), quadAns(roots1[0], roots1[1]),
+          quadMeta([1, 1], [B1, 1], [0, 1], roots1)));
+        continue;
+      } else if (kind === 2) {   /* (x − p)² = q */
+        var pp = rng.int(1, 6), qq = rng.pick([2, 3, 5, 6, 7, 10, 11, 4, 9]);
+        var irr = exactSqrt([qq, 1]) === null;
+        var A2 = [1, 1], B2 = [-2 * pp, 1], C2 = [pp * pp - qq, 1];
+        var toks2 = [T('(x − ' + pp + ')² = ' + qq)];
+        var roots2;
+        if (irr) {
+          roots2 = [{ p: [pp, 1], q: [1, 1], r: qq }];
+          out.push(P(toks2, quadAns(roots2[0], { p: [pp, 1], q: [-1, 1], r: qq }),
+            quadMeta(A2, B2, C2, roots2)));
+        } else {
+          var s2 = Math.round(Math.sqrt(qq));
+          roots2 = [{ p: [pp + s2, 1], q: [0, 1], r: 1 }, { p: [pp - s2, 1], q: [0, 1], r: 1 }];
+          out.push(P(toks2, quadAns(roots2[0], roots2[1]), quadMeta(A2, B2, C2, roots2)));
+        }
+        continue;
+      } else if (kind === 3) {   /* 인수분해되는 이차방정식 */
+        var m1 = rng.int(1, 4), n1 = rng.int(1, 6), m2 = rng.int(1, 4), n2 = rng.int(1, 6);
+        var g1 = rng.next() < 0.5 ? -1 : 1, g2 = rng.next() < 0.5 ? -1 : 1;
+        var f1 = [mono([m1, 1], { x: 1 }), mono([g1 * n1, 1], {})];
+        var f2 = [mono([m2, 1], { x: 1 }), mono([g2 * n2, 1], {})];
+        var prod = pMulP(f1, f2);
+        if (prod.length !== 3) continue;
+        var A3 = prod[0].c, B3 = prod[1].c, C3 = prod[2].c;
+        var roots3 = [{ p: FQ(-g1 * n1, m1), q: [0, 1], r: 1 }, { p: FQ(-g2 * n2, m2), q: [0, 1], r: 1 }];
+        out.push(P(quadToks(A3, B3, C3), quadAns(roots3[0], roots3[1]), quadMeta(A3, B3, C3, roots3)));
+        continue;
+      } else {   /* 근의 공식: (x − p)² = q 꼴에서 유도, 분수 근 */
+        var p3 = rng.int(1, 4), q3 = rng.pick([2, 3, 5, 6, 7]);
+        var pd3 = rng.pick([1, 2]);
+        var pv = FQ(p3, pd3), qv = FQ(1, pd3);
+        var A5 = [1, 1];
+        var B5 = fqMul(fqNeg(pv), [2, 1]);
+        var C5 = fqSub(fqMul(pv, pv), fqMul(fqMul(qv, qv), [q3, 1]));
+        /* B5, C5 가 정수가 아니면 표시가 복잡해지므로 정수만 쓴다 */
+        if (B5[1] !== 1 || C5[1] !== 1) continue;
+        var roots5 = [{ p: pv, q: qv, r: q3 }];
+        out.push(P(quadToks(A5, B5, C5), quadAns(roots5[0], { p: pv, q: fqNeg(qv), r: q3 }),
+          quadMeta(A5, B5, C5, roots5)));
+      }
+    }
+    return out;
+  }
+
+  /* ============================================================
+     메뉴: 초6 · 중1 · 중2 · 중3 (진단테스트 + 학년별 연산)
+     ============================================================ */
+  var U1_61 = '1. 분수의 나눗셈', U3_61 = '3. 소수의 나눗셈', U4_61 = '4. 비와 비율',
+    U1_62 = '1. 분수의 나눗셈', U2_62 = '2. 소수의 나눗셈', U4_62 = '4. 비례식과 비례배분',
+    U1_71 = '1. 소인수분해', U2_71 = '2. 정수와 유리수', U3_71 = '3. 문자와 식', U4_71 = '4. 일차방정식',
+    U1_81 = '1. 유리수와 순환소수', U2_81 = '2. 식의 계산', U3_81 = '3. 연립일차방정식', U4_81 = '4. 일차함수와 일차방정식',
+    U1_91 = '1. 제곱근과 실수', U2_91 = '2. 근호를 포함한 식의 계산', U3_91 = '3. 다항식의 곱셈과 인수분해', U4_91 = '4. 이차방정식';
+
+  function titleOf(grade, unit) {
+    var head = grade.charAt(0) === '6' ? '초' + grade : '중' + grade.slice(1);
+    return head + ' ' + unit;
+  }
+  function addG(id, grade, unit, label, make) {
+    add({
+      id: id, tab: 'grade', grade: grade, unit: unit, label: label,
+      title: titleOf(grade, unit), subtitle: label, layout: 'cols1', make: make
+    });
+  }
+  function genOne(fn) {
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) out.push(fn(rng));
+      return out;
+    };
+  }
+  function mixMakers(list) {
+    return function (rng, count) {
+      var out = [];
+      for (var i = 0; i < count; i++) out.push(list[rng.int(0, list.length - 1)](rng));
+      return out;
+    };
+  }
+
+  /* ---- 초6-1 ---- */
+  addG('m61a-frac-div-nat', '6-1', U1_61, '1) 진분수 ÷ 자연수', g61aFracDivNat('proper'));
+  addG('m61a-frac-div-nat-imp', '6-1', U1_61, '2) 가분수 ÷ 자연수', g61aFracDivNat('improper'));
+  addG('m61a-frac-div-nat-mix', '6-1', U1_61, '3) 대분수 ÷ 자연수', g61aFracDivNat('mixed'));
+  addG('m61a-nat-div-nat', '6-1', U1_61, '4) 자연수 ÷ 자연수 (몫을 분수로)', g61aNatDivNat);
+  addG('m61c-dec-div-nat1', '6-1', U3_61, '1) 소수 한 자리 ÷ 자연수', g61cDecDivNat(1));
+  addG('m61c-dec-div-nat2', '6-1', U3_61, '2) 소수 두 자리 ÷ 자연수', g61cDecDivNat(2));
+  addG('m61c-nat-div-nat-dec', '6-1', U3_61, '3) 자연수 ÷ 자연수 (몫을 소수로)', g61cNatDivNatDec);
+  addG('m61c-dec-round', '6-1', U3_61, '4) 몫을 반올림하여 나타내기', g61cDecRound);
+  addG('m61d-ratio-write', '6-1', U4_61, '1) 비로 나타내기', g61dRatioWrite);
+  addG('m61d-ratio-parts', '6-1', U4_61, '2) 비교하는 양·기준량·비율 구하기', g61dRatioParts);
+  addG('m61d-frac-pct', '6-1', U4_61, '3) 분수를 백분율로', g61dFracPct);
+  addG('m61d-pct-frac-dec', '6-1', U4_61, '4) 백분율을 분수와 소수로', g61dPctFracDec);
+  addG('m61d-dec-pct', '6-1', U4_61, '5) 소수를 백분율로', g61dDecPct);
+
+  /* ---- 초6-2 ---- */
+  addG('m62a-frac-div-unit', '6-2', U1_62, '1) 분수 ÷ 단위분수', g62aFracDivFrac('unit'));
+  addG('m62a-frac-div-proper', '6-2', U1_62, '2) 진분수 ÷ 진분수', g62aFracDivFrac('proper'));
+  addG('m62a-nat-div-frac', '6-2', U1_62, '3) 자연수 ÷ 분수', g62aFracDivFrac('nat'));
+  addG('m62a-mixed-div-frac', '6-2', U1_62, '4) 대분수 ÷ 분수', g62aFracDivFrac('mixed'));
+  addG('m62b-dec-div-dec', '6-2', U2_62, '1) 소수 ÷ 소수', g62bDecDivDec);
+  addG('m62b-dec-div-dec-rem', '6-2', U2_62, '2) 몫을 자연수 부분까지, 나머지', g62bDecDivDecRem);
+  addG('m62b-dec-div-round', '6-2', U2_62, '3) 반올림하여 소수 둘째 자리까지', g62bDecDivRound);
+  addG('m62d-share', '6-2', U4_62, '1) 비례배분', g62dShare);
+  addG('m62d-simplify', '6-2', U4_62, '2) 간단한 자연수의 비로', g62dSimplify);
+  addG('m62d-blank', '6-2', U4_62, '3) 비례식의 빈 칸', g62dBlank);
+
+  /* ---- 중1-1 ---- */
+  addG('m71a-power', 'm1-1', U1_71, '1) 거듭제곱을 사용하여 나타내기', g71aPower);
+  addG('m71a-factorize', 'm1-1', U1_71, '2) 소인수분해', g71aFactorize);
+  addG('m71a-divisors', 'm1-1', U1_71, '3) 약수 구하기', g71aDivisors);
+  addG('m71a-gcd', 'm1-1', U1_71, '4) 최대공약수', g71aGcd);
+  addG('m71a-lcm', 'm1-1', U1_71, '5) 최소공배수', g71aLcm);
+  addG('m71b-add-sub', 'm1-1', U2_71, '1) 덧셈과 뺄셈',
+    mixMakers([t71bAddInt, t71bAddFrac, t71bAddThree, t71bSubInt, t71bSubDecimal]));
+  addG('m71b-mul-div', 'm1-1', U2_71, '2) 곱셈과 나눗셈',
+    mixMakers([t71bMulSquare, t71bMulFrac, t71bDivInt, t71bDivFrac]));
+  addG('m71b-mixed', 'm1-1', U2_71, '3) 혼합계산',
+    mixMakers([t71bMixed1, t71bMixed2, t71bMixed3, t71bMixed4, t71bSubChain, t71bDecimalChain]));
+  addG('m71b-abs', 'm1-1', U2_71, '4) 절댓값', genOne(t71bAbs));
+  addG('m71b-compare', 'm1-1', U2_71, '5) 크기 비교', genOne(t71bCompare));
+  addG('m71b-recip', 'm1-1', U2_71, '6) 역수', genOne(t71bRecip));
+  addG('m71c-simplify', 'm1-1', U3_71, '1) 일차식의 계산', g71cSimplifyAll);
+  addG('m71c-omit-sign', 'm1-1', U3_71, '2) ×, ÷ 기호를 생략하여 나타내기',
+    mixMakers([omitOne(0), omitOne(1), omitOne(2), omitOne(3)]));
+  addG('m71d-linear', 'm1-1', U4_71, '1) 일차방정식 풀기', g71dLinear);
+
+  /* ---- 중2-1 ---- */
+  addG('m81a-frac-rec', 'm2-1', U1_81, '1) 분수를 순환소수로', g81aFracToRec);
+  addG('m81a-rec-frac', 'm2-1', U1_81, '2) 순환소수를 분수로', g81aRecToFrac);
+  addG('m81b-mono-mul', 'm2-1', U2_81, '1) 단항식의 곱셈', genOne(g81bMonoMul));
+  addG('m81b-mono-div', 'm2-1', U2_81, '2) 단항식의 나눗셈', genOne(g81bMonoDiv));
+  addG('m81b-power', 'm2-1', U2_81, '3) 지수법칙', g81bPowerLaw);
+  addG('m81b-poly-addsub', 'm2-1', U2_81, '4) 다항식의 덧셈과 뺄셈', g81bPolyAddSub);
+  addG('m81b-poly-scale', 'm2-1', U2_81, '5) 다항식 × 수', g81bPolyScale);
+  addG('m81b-expand', 'm2-1', U2_81, '6) 다항식의 곱셈(전개)', g81bExpand);
+  addG('m81b-mixed', 'm2-1', U2_81, '7) 식의 계산 종합', g81bMixedExpr);
+  addG('m81c-two-var', 'm2-1', U3_81, '1) x, y가 양의 정수인 일차방정식', g81cTwoVar);
+  addG('m81c-system', 'm2-1', U3_81, '2) 연립일차방정식', g81cSystem);
+  addG('m81d-line', 'm2-1', U4_81, '1) 직선의 방정식 구하기', g81dLine);
+
+  /* ---- 중3-1 ---- */
+  addG('m91a-calc', 'm3-1', U1_91, '1) 제곱근의 계산', g91aCalc);
+  addG('m91a-roots', 'm3-1', U1_91, '2) 제곱근 구하기', g91aRoots);
+  addG('m91a-radical', 'm3-1', U1_91, '3) 제곱근을 근호로 나타내기', g91aRadical);
+  addG('m91a-simplify', 'm3-1', U1_91, '4) 근호 없이 나타내기', g91aSimplify);
+  addG('m91a-compare', 'm3-1', U1_91, '5) 크기 비교', g91aCompare);
+  addG('m91b-muldiv', 'm3-1', U2_91, '1) 근호가 있는 곱셈·나눗셈', g91bMulDiv);
+  addG('m91b-addsub', 'm3-1', U2_91, '2) 근호가 있는 덧셈·뺄셈', g91bAddSub);
+  addG('m91b-simplify', 'm3-1', U2_91, '3) a√b 꼴로 나타내기', g91bSimplifyArb);
+  addG('m91b-ratz', 'm3-1', U2_91, '4) 분모의 유리화', g91bRationalize);
+  addG('m91c-expand', 'm3-1', U3_91, '1) 다항식의 전개', g91cExpand);
+  addG('m91c-factorize', 'm3-1', U3_91, '2) 인수분해', g91cFactorize);
+  addG('m91d-quadratic', 'm3-1', U4_91, '1) 이차방정식 풀기', g91dQuadratic);
+
+  /* ---- 진단테스트 ---- */
+  function addDiagNew(id, grade, label, sections, makers, counts) {
+    var defs = [], list = [], i;
+    for (i = 0; i < makers.length; i++) {
+      var mk = Array.isArray(makers[i]) ? makers[i] : [makers[i]];
+      defs.push([sections[i][0], groupMake(mk), counts[i]]);
+      list.push(sections[i]);
+    }
+    var total = counts.reduce(function (a, b) { return a + b; }, 0);
+    add({
+      id: id, tab: 'diag', grade: grade, label: label, kind: 'diag',
+      title: titleOf(grade, '전체 진단테스트'), subtitle: titleOf(grade, '전체'),
+      fixedCount: total, layout: 'cols1', sections: list, make: diagMake(defs)
+    });
+  }
+  function addUnitDiag(id, grade, unitLabel, section, makers, count) {
+    add({
+      id: id, tab: 'diag', grade: grade, label: unitLabel, kind: 'diag',
+      title: titleOf(grade, unitLabel), subtitle: titleOf(grade, unitLabel),
+      fixedCount: count, layout: 'cols1', sections: [section],
+      make: diagMake([[section[0], groupMake(Array.isArray(makers) ? makers : [makers]), count]])
+    });
+  }
+
+  var CALC = ['다음을 계산하시오.', 'calc'], QUES = ['다음 물음에 답하시오.', 'q'];
+
+  /* 초6-1 */
+  addDiagNew('diag-61-1', '6-1', '1. 분수의 나눗셈',
+    [CALC, ['몫을 분수로 나타내시오.', 'q']],
+    [[g61aFracDivNat('proper'), g61aFracDivNat('improper'), g61aFracDivNat('mixed')], [g61aNatDivNat]],
+    [16, 4]);
+  addDiagNew('diag-61-3', '6-1', '3. 소수의 나눗셈',
+    [CALC, ['몫을 소수로 나타내시오.', 'calc'], ['몫을 반올림하여 나타내시오.', 'q']],
+    [[g61cDecDivNat(1), g61cDecDivNat(2)], [g61cNatDivNatDec], [g61cDecRound]],
+    [14, 3, 3]);
+  addDiagNew('diag-61-4', '6-1', '4. 비와 비율',
+    [[QUES[0], 'q'], ['비교하는 양, 기준량, 비율을 구하시오.', 'q'],
+      ['분수를 백분율로 나타내시오.', 'q'], ['백분율을 분수와 소수로 나타내시오.', 'q'],
+      ['소수를 백분율로 나타내시오.', 'q']],
+    [[g61dRatioWrite], [g61dRatioParts], [g61dFracPct], [g61dPctFracDec], [g61dDecPct]],
+    [4, 5, 3, 3, 3]);
+  addDiagNew('diag-61-total', '6-1', '초6 1학기 전체',
+    [['분수의 나눗셈', 'calc'], ['소수의 나눗셈', 'calc'], ['비와 비율', 'q']],
+    [[g61aFracDivNat('proper'), g61aFracDivNat('improper'), g61aFracDivNat('mixed')],
+      [g61cDecDivNat(1), g61cDecDivNat(2), g61cNatDivNatDec, g61cDecRound],
+      [g61dRatioWrite, g61dRatioParts, g61dFracPct, g61dPctFracDec, g61dDecPct]],
+    [11, 10, 11]);
+
+  /* 초6-2 */
+  addUnitDiag('diag-62-1', '6-2', '1. 분수의 나눗셈', CALC,
+    [g62aFracDivFrac('unit'), g62aFracDivFrac('proper'), g62aFracDivFrac('nat'), g62aFracDivFrac('mixed')], 15);
+  addDiagNew('diag-62-2', '6-2', '2. 소수의 나눗셈',
+    [CALC, ['몫을 자연수 부분까지 구하고 나머지를 쓰시오.', 'q'], ['몫을 반올림하여 소수 둘째 자리까지 구하시오.', 'calc']],
+    [[g62bDecDivDec], [g62bDecDivDecRem], [g62bDecDivRound]],
+    [8, 3, 4]);
+  addUnitDiag('diag-62-4', '6-2', '4. 비례식과 비례배분', QUES,
+    [g62dShare, g62dSimplify, g62dBlank], 20);
+  addDiagNew('diag-62-total', '6-2', '초6 2학기 전체',
+    [['분수의 나눗셈', 'calc'], ['소수의 나눗셈', 'calc'], ['비례식과 비례배분', 'q']],
+    [[g62aFracDivFrac('unit'), g62aFracDivFrac('proper'), g62aFracDivFrac('nat'), g62aFracDivFrac('mixed')],
+      [g62bDecDivDec, g62bDecDivDecRem, g62bDecDivRound],
+      [g62dShare, g62dSimplify, g62dBlank]],
+    [11, 10, 11]);
+
+  /* 중1-1 */
+  addDiagNew('diag-71-1', 'm1-1', '1. 소인수분해',
+    [CALC, ['약수를 구하시오.', 'q'], ['최대공약수와 최소공배수를 구하시오.', 'q']],
+    [[g71aPower, g71aFactorize], [g71aDivisors], [g71aGcd, g71aLcm]],
+    [6, 3, 6]);
+  addDiagNew('diag-71-2', 'm1-1', '2. 정수와 유리수',
+    [CALC, ['절댓값을 구하시오.', 'q'], ['크기를 비교하시오.', 'q'], ['역수를 구하시오.', 'q']],
+    [[genOne(t71bAddInt), genOne(t71bAddFrac), genOne(t71bAddThree), genOne(t71bSubInt),
+      genOne(t71bSubDecimal), genOne(t71bMulSquare), genOne(t71bMulFrac), genOne(t71bDivInt),
+      genOne(t71bDivFrac), genOne(t71bMixed1), genOne(t71bMixed2), genOne(t71bMixed3),
+      genOne(t71bMixed4), genOne(t71bSubChain), genOne(t71bDecimalChain)],
+      [genOne(t71bAbs)], [genOne(t71bCompare)], [genOne(t71bRecip)]],
+    [21, 1, 1, 1]);
+  addDiagNew('diag-71-3', 'm1-1', '3. 문자와 식',
+    [CALC, ['기호 ×, ÷를 생략하여 나타내시오.', 'q']],
+    [[g71cSimplifyAll], [g71cOmitSign(0), g71cOmitSign(1), g71cOmitSign(2), g71cOmitSign(3)]],
+    [11, 4]);
+  addUnitDiag('diag-71-4', 'm1-1', '4. 일차방정식', CALC, [g71dLinear], 15);
+  addDiagNew('diag-71-total', 'm1-1', '중1 1학기 전체',
+    [['소인수분해', 'q'], ['정수와 유리수', 'calc'], ['문자와 식', 'calc'], ['일차방정식', 'calc']],
+    [[g71aPower, g71aFactorize, g71aDivisors, g71aGcd, g71aLcm],
+      [genOne(t71bAddInt), genOne(t71bAddFrac), genOne(t71bSubInt), genOne(t71bSubDecimal),
+        genOne(t71bMulSquare), genOne(t71bMulFrac), genOne(t71bDivInt), genOne(t71bDivFrac),
+        genOne(t71bMixed1), genOne(t71bMixed2), genOne(t71bMixed3), genOne(t71bMixed4),
+        genOne(t71bSubChain), genOne(t71bDecimalChain), genOne(t71bAbs), genOne(t71bCompare),
+        genOne(t71bRecip)],
+      [g71cSimplifyAll, g71cOmitSign(0), g71cOmitSign(1), g71cOmitSign(2), g71cOmitSign(3)],
+      [g71dLinear]],
+    [6, 10, 8, 8]);
+
+  /* 중2-1 */
+  addUnitDiag('diag-81-1', 'm2-1', '1. 유리수와 순환소수', QUES,
+    [g81aFracToRec, g81aRecToFrac], 10);
+  addDiagNew('diag-81-2', 'm2-1', '2. 식의 계산',
+    [CALC, ['다음 식을 간단히 하시오.', 'calc']],
+    [[genOne(g81bMonoMul), genOne(g81bMonoDiv), g81bPolyAddSub, g81bPolyScale, g81bExpand,
+      g81bMixedExpr], [g81bPowerLaw]],
+    [22, 6]);
+  addDiagNew('diag-81-3', 'm2-1', '3. 연립일차방정식',
+    [['다음 일차방정식을 푸시오. (x, y는 양의 정수)', 'q'], CALC],
+    [[g81cTwoVar], [g81cSystem]],
+    [5, 10]);
+  addUnitDiag('diag-81-4', 'm2-1', '4. 일차함수와 일차방정식', QUES, [g81dLine], 10);
+  addDiagNew('diag-81-total', 'm2-1', '중2 1학기 전체',
+    [['유리수와 순환소수', 'q'], ['식의 계산', 'calc'], ['연립일차방정식', 'calc'], ['일차함수와 일차방정식', 'q']],
+    [[g81aFracToRec, g81aRecToFrac],
+      [genOne(g81bMonoMul), genOne(g81bMonoDiv), g81bPolyAddSub, g81bPolyScale, g81bExpand,
+        g81bMixedExpr, g81bPowerLaw],
+      [g81cTwoVar, g81cSystem], [g81dLine]],
+    [6, 10, 8, 8]);
+
+  /* 중3-1 */
+  addDiagNew('diag-91-1', 'm3-1', '1. 제곱근과 실수',
+    [CALC, ['제곱근을 구하시오.', 'q'], ['제곱근을 근호로 나타내시오.', 'q'],
+      ['근호를 사용하지 않고 나타내시오.', 'calc'], ['크기를 비교하시오.', 'q']],
+    [[g91aCalc], [g91aRoots], [g91aRadical], [g91aSimplify], [g91aCompare]],
+    [6, 2, 2, 2, 3]);
+  addDiagNew('diag-91-2', 'm3-1', '2. 근호를 포함한 식의 계산',
+    [CALC, ['a√b 꼴로 나타내시오.', 'calc'], ['분모를 유리화하시오.', 'calc']],
+    [[g91bMulDiv, g91bAddSub], [g91bSimplifyArb], [g91bRationalize]],
+    [14, 2, 4]);
+  addDiagNew('diag-91-3', 'm3-1', '3. 다항식의 곱셈과 인수분해',
+    [['다음 식을 전개하시오.', 'calc'], ['다음 식을 인수분해하시오.', 'calc']],
+    [[g91cExpand], [g91cFactorize]],
+    [8, 20]);
+  addUnitDiag('diag-91-4', 'm3-1', '4. 이차방정식', QUES, [g91dQuadratic], 20);
+  addDiagNew('diag-91-total', 'm3-1', '중3 1학기 전체',
+    [['제곱근과 실수', 'calc'], ['근호를 포함한 식의 계산', 'calc'], ['다항식의 곱셈과 인수분해', 'calc'], ['이차방정식', 'q']],
+    [[g91aCalc, g91aRoots, g91aRadical, g91aSimplify, g91aCompare],
+      [g91bMulDiv, g91bAddSub, g91bSimplifyArb, g91bRationalize],
+      [g91cExpand, g91cFactorize], [g91dQuadratic]],
+    [6, 8, 10, 8]);
 
   /* ================= 실행 ================= */
   var BY_ID = {};

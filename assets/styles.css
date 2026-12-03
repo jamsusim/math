@@ -198,6 +198,21 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 .fr > span:last-child { padding: .05em .2em 0; }
 .mx { display: inline-flex; align-items: center; }
 
+/* 거듭제곱 · 근호 · 순환소수 · 연립방정식 */
+.pw sup { font-size: .66em; vertical-align: .52em; line-height: 0; margin-left: .02em; }
+.sq { display: inline-flex; align-items: stretch; margin: 0 .04em; vertical-align: -0.18em; }
+.sq-sym { font-style: normal; line-height: 1.05; font-size: 1em; align-self: flex-start; padding-top: .02em; }
+.sq-in { display: inline-flex; align-items: center; border-top: 1.2px solid currentColor;
+  padding: .1em .14em 0 .1em; line-height: 1.12; }
+.sq-in .fr { vertical-align: 0; margin: 0 .08em; }
+.fr .fr-n .sq-in, .fr .fr-d .sq-in { padding-right: .1em; }
+.rec { white-space: nowrap; }
+.rec-rep { text-decoration: overline; text-decoration-thickness: 1.1px; }
+.sys { display: inline-flex; align-items: center; margin: .1em 0; }
+.sys-b { font-style: normal; font-size: 2.5em; line-height: .9; font-weight: 300; padding-right: .12em; }
+.sys-rows { display: inline-flex; flex-direction: column; gap: .12em; }
+.sys-row { display: block; white-space: nowrap; }
+
 /* 빈칸 */
 .bk { display: inline-block; min-width: 2.6em; border-bottom: 1px solid currentColor; height: 1em;
   vertical-align: -.12em; margin: 0 .18em; }

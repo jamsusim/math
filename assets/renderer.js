@@ -12,6 +12,29 @@ var Render = (function () {
   function mixedHTML(w, n, d) {
     return '<span class="mx"><span class="mx-w">' + esc(w) + '</span>' + fracHTML(n, d) + '</span>';
   }
+  /* 거듭제곱: 밑(base)에 위첨자 */
+  function pwHTML(t) {
+    var b = t.p ? '(' + esc(t.b) + ')' : esc(t.b);
+    return '<span class="pw">' + b + '<sup>' + esc(t.e) + '</sup></span>';
+  }
+  /* 근호: √ + 윗줄 */
+  function sqHTML(t) {
+    return '<span class="sq"><i class="sq-sym">√</i><span class="sq-in">' + tokensHTML(t["in"]) + '</span></span>';
+  }
+  /* 분자·분모에 식이 들어가는 분수 */
+  function fxHTML(t) {
+    return '<span class="fr"><span class="fr-n">' + tokensHTML(t.n) + '</span><span class="fr-d">' + tokensHTML(t.d) + '</span></span>';
+  }
+  /* 순환소수: 순환마디에 윗줄 */
+  function recHTML(t) {
+    return '<span class="rec">' + esc(t.pre) + '<span class="rec-rep">' + esc(t.rep) + '</span></span>';
+  }
+  /* 연립방정식: 왼쪽 큰 괄호 + 두 줄 */
+  function sysHTML(t) {
+    var h = '<span class="sys"><i class="sys-b" aria-hidden="true">{</i><span class="sys-rows">';
+    for (var i = 0; i < t.rows.length; i++) h += '<span class="sys-row">' + tokensHTML(t.rows[i]) + '</span>';
+    return h + '</span></span>';
+  }
 
   function vertHTML(t) {
     var cls = 'vert' + (t.rows ? ' rows-' + t.rows : '');
@@ -141,6 +164,12 @@ var Render = (function () {
       case 'vd': return decVertHTML(tok);
       case 'tv': return tvHTML(tok);
       case 'clk': return clockSVG(tok.h, tok.m);
+      case 'pw': return pwHTML(tok);
+      case 'sq': return sqHTML(tok);
+      case 'fx': return fxHTML(tok);
+      case 'rec': return recHTML(tok);
+      case 'sys': return sysHTML(tok);
+      case 'g': return tokensHTML(tok["in"]);
       default: return '';
     }
   }

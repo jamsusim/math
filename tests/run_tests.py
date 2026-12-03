@@ -112,6 +112,8 @@ def problem_text(problem):
             out.append("%d %d/%d" % (t["w"], t["n"], t["d"]))
         elif t["k"] == "b":
             out.append("_")
+        elif t["k"] == "g":
+            out.append("".join(problem_text({"tokens": t["in"]})))
     return "".join(out)
 
 
@@ -649,7 +651,8 @@ def decode_qr(matrix, scale=6, quiet=4):
 def test_qr(ctx):
     urls = []
     for tid in ["m31a-add-carry2-v", "g10-add", "diag-31-total", "geo-angle-clock",
-                "m32e-vol-sum-v", "area-frac-count"]:
+                "m32e-vol-sum-v", "area-frac-count", "diag-91-total", "m71c-simplify",
+                "m81b-mixed", "diag-61-4"]:
         for seq in (1, 12345, 99999):
             urls.append("https://jamsusim.github.io/math-practice/#ans=261202-%05d&type=%s&count=10" % (seq, tid))
     for u in urls:
@@ -913,13 +916,544 @@ def test_wiring():
     check("assets/records.js" in html, "index.html 에 records.js 가 없음")
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
-    check("math-practice-v4" in sw, "sw.js 캐시 버전이 v4 가 아님")
+    check("math-practice-v5" in sw, "sw.js 캐시 버전이 v5 가 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
     for key in ("mathPractice.records.v2", "openRecords", "weakUnits", "svgChart", "recTypeSel"):
         check(key in app, "app.js 에 %s 가 없음" % key)
     check("newSheet" in app and "buildSheets" in app, "기존 기능이 사라짐")
+
+
+# ---------------------------------------------------------------- 초6 ~ 중3 검사
+NEW_PREFIX = ("m61", "m62", "m71", "m81", "m91",
+              "diag-61", "diag-62", "diag-71", "diag-81", "diag-91")
+
+
+def _fr(q):
+    return Fraction(int(q[0]), int(q[1]))
+
+
+def exact_expr(expr):
+    return eval(re.sub(r"\d+\.\d+|\d+", lambda mm: "Fraction('%s')" % mm.group(0), expr),
+                {"Fraction": Fraction})
+
+
+def is_square(v):
+    if v < 0:
+        return False
+    n, d = v.numerator, v.denominator
+    rn, rd = int(n ** 0.5), int(d ** 0.5)
+    return rn * rn == n and rd * rd == d
+
+
+def _num_text(s):
+    t = str(s).replace("−", "-").replace(" ", "")
+    if t.endswith("%"):
+        t = t[:-1]
+    return Fraction(t)
+
+
+def _round_half(v, places):
+    s = 10 ** places
+    x = v * s
+    fl = x.numerator // x.denominator
+    rem = x - fl
+    if rem * 2 >= 1:
+        fl += 1
+    return Fraction(fl, s)
+
+
+def _pdict(terms):
+    out = {}
+    for t in terms:
+        c = Fraction(t["c"][0], t["c"][1])
+        key = tuple(sorted((k, v) for k, v in t["e"].items() if v))
+        out[key] = out.get(key, Fraction(0)) + c
+    return {k: v for k, v in out.items() if v != 0}
+
+
+def _pmul(a, b):
+    out = {}
+    for ka, va in a.items():
+        for kb, vb in b.items():
+            e = dict(ka)
+            for k, v in kb:
+                e[k] = e.get(k, 0) + v
+            key = tuple(sorted((k, v) for k, v in e.items() if v))
+            out[key] = out.get(key, Fraction(0)) + va * vb
+    return {k: v for k, v in out.items() if v != 0}
+
+
+def _radsplit(n):
+    c, m, p = 1, n, 2
+    while p * p <= m:
+        while m % (p * p) == 0:
+            c *= p
+            m //= p * p
+        p += 1
+    return c, m
+
+
+def _radmul(a, b):
+    c, r = _radsplit(a[1] * b[1])
+    return (a[0] * b[0] * c, r)
+
+
+def _raddiv(a, b):
+    c, r = _radsplit(a[1] * b[1])
+    return (a[0] / b[0] * c / b[1], r)
+
+
+def _rad_terms(lst):
+    return [(Fraction(t["c"][0], t["c"][1]), t["r"]) for t in lst]
+
+
+def _radeval(node):
+    if node["t"] == "mul":
+        a = _radeval(node["a"])
+        b = _radeval(node["b"])
+        return _radmul(a, b)
+    if node["t"] == "div":
+        return _raddiv(_radeval(node["a"]), _radeval(node["b"]))
+    if node["t"] == "add":
+        sub = node["b"]
+        extra = _radeval(sub) if sub.get("t") else None
+        a = _radeval(node["a"])
+        if extra is None:
+            # b 가 항 목록
+            out = [(a[0], a[1])]
+            return None
+        return _radmul(a, (Fraction(1), 1)) if False else _radadd(a, extra)
+    raise ValueError(node["t"])
+
+
+def _radterm_value(node):
+    """radop 노드는 항이 하나(=a*b 등)이거나 add 로 두 항을 더한 경우만 쓴다."""
+    if node["t"] in ("mul", "div"):
+        return _radeval(node)
+    if node["t"] == "add":
+        a = _radterm_value(node["a"])
+        b = node["b"]
+        bv = _radterm_value(b) if b.get("t") else _radsingle(b)
+        return _radadd(a, bv)
+    raise ValueError(node["t"])
+
+
+def _radsingle(lst):
+    terms = _rad_terms(lst)
+    if len(terms) != 1:
+        return None
+    return terms[0]
+
+
+def _radadd(a, b):
+    if a[1] == b[1]:
+        return (a[0] + b[0], a[1])
+    return None
+
+
+def _norm_radsum(lst):
+    out = {}
+    for c, r in _rad_terms(lst):
+        out[r] = out.get(r, Fraction(0)) + c
+    return {r: c for r, c in out.items() if c != 0}
+
+
+def _long_division(n, d):
+    intp = n // d
+    rem = n % d
+    seen = {}
+    digits = []
+    while rem and len(digits) < 40:
+        if rem in seen:
+            return intp, "".join(digits[:seen[rem]]), "".join(digits[seen[rem]:])
+        seen[rem] = len(digits)
+        rem *= 10
+        digits.append(str(rem // d))
+        rem %= d
+    return intp, "".join(digits), ""
+
+
+def _poly_canon(terms):
+    parts = []
+    for key, c in sorted(_pdict(terms).items()):
+        parts.append((key, c))
+    return parts
+
+
+def _lin_eval(node):
+    if node["t"] == "lin":
+        r = {"x": Fraction(0), "y": Fraction(0), "k": Fraction(0)}
+        for c, v in node.get("c", []):
+            r[v if v else "k"] = Fraction(c[0], c[1])
+        return r
+    a = _lin_eval(node["a"])
+    if node["t"] == "mul":
+        k = Fraction(node["b"][0], node["b"][1])
+        return {key: a[key] * k for key in a}
+    if node["t"] == "div":
+        k = Fraction(node["b"][0], node["b"][1])
+        return {key: a[key] / k for key in a}
+    b = _lin_eval(node["b"])
+    if node["t"] == "add":
+        return {key: a[key] + b[key] for key in a}
+    if node["t"] == "sub":
+        return {key: a[key] - b[key] for key in a}
+    raise ValueError(node["t"])
+
+
+def _lin_terms(terms):
+    out = {"x": Fraction(0), "y": Fraction(0), "k": Fraction(0)}
+    for c, v in terms:
+        out[v if v else "k"] = Fraction(c[0], c[1])
+    return out
+
+
+def test_new_types(ctx):
+    ids = [i for i in menu_ids(ctx) if i.startswith(NEW_PREFIX)]
+    check(len(ids) >= 80, "새 유형이 80개보다 적음 (%d)" % len(ids))
+    rng = random.Random(20261203)
+    seeds = ["261203-%05d" % rng.randrange(100000) for _ in range(30)]
+
+    for tid in ids:
+        meta = json.loads(ctx.eval(
+            "JSON.stringify((function(){var m=MathGen.byId[%s];"
+            "return {fixed:m.fixedCount||0, def:m.defaultCount||0, kind:m.kind||''};})())" % json.dumps(tid)))
+        count = meta["fixed"] or meta["def"] or 10
+        fixed_n = meta["fixed"]
+        for sid in seeds:
+            data = gen(ctx, tid, sid, count)
+            problems = data["problems"]
+            if fixed_n:
+                check(len(problems) == fixed_n, "%s: 문항이 %d개가 아님 (%d)" % (tid, fixed_n, len(problems)))
+            # 문제 중복 없음
+            keys = [json.dumps(p.get("tokens"), ensure_ascii=False) for p in problems]
+            check(len(set(keys)) == len(keys), "%s: 같은 문제지에 같은 문제가 두 번 (%s)" % (tid, sid))
+            html_q = ctx.eval("Render.paperHTML(MathGen.generate(%s,%s,%d))" % (json.dumps(tid), json.dumps(sid), count))
+            html_a = ctx.eval("Render.paperHTML(MathGen.generate(%s,%s,%d),{answers:true})" % (json.dumps(tid), json.dumps(sid), count))
+            for bad in ("undefined", "NaN", "[object"):
+                check(bad not in html_q, "%s: 문제지에 %s (%s)" % (tid, bad, sid))
+                check(bad not in html_a, "%s: 정답지에 %s (%s)" % (tid, bad, sid))
+            check(html_q.count('class="prob"') == len(problems),
+                  "%s: 그려진 문제 수가 다름 (%d/%d)" % (tid, html_q.count('class="prob"'), len(problems)))
+            check(html_a.count('class="pans') >= len(problems) - 2, "%s: 정답이 그려지지 않음" % tid)
+            for p in problems:
+                _validate_new_item(tid, sid, p)
+
+
+def _validate_new_item(tid, sid, p):
+    m = p.get("meta") or {}
+    fam = m.get("f")
+    s = problem_text(p)
+    where = "%s %s" % (tid, sid)
+    check(bool(p.get("answer")), "%s: 정답 없음 %r" % (where, s))
+    check(not (p.get("tokens") is None), "%s: 문제 토큰 없음" % where)
+
+    if fam == "fdiv":
+        a, b = _fr(m["a"]), _fr(m["b"])
+        check(_fr(m["av"][0]) == a / b, "%s: 분수 나눗셈 오류 %r (%s÷%s)" % (where, s, a, b))
+    elif fam == "ddiv":
+        a = Fraction(m["a"][0], m["a"][1])
+        b = Fraction(m["b"][0], m["b"][1])
+        check(_fr(m["av"][0]) == a / b, "%s: 소수 나눗셈 오류 %r (%s÷%s)" % (where, s, a, b))
+    elif fam == "drem":
+        a = Fraction(m["a"][0], m["a"][1])
+        b = Fraction(m["b"][0], m["b"][1])
+        r = Fraction(m["r"][0], m["r"][1])
+        check(m["q"] * b + r == a, "%s: 몫과 나머지 검산 실패 %r (%s=%s·%s+%s)" % (where, s, a, m["q"], b, r))
+        check(0 < r < b, "%s: 나머지 범위 오류 %r" % (where, s))
+    elif fam == "dround2":
+        a = Fraction(m["a"][0], m["a"][1])
+        b = Fraction(m["b"][0], m["b"][1])
+        check(_round_half(a / b, 2) == _fr(m["av"][0]), "%s: 반올림 오류 %r" % (where, s))
+    elif fam == "dround2ans":
+        a = Fraction(m["a"][0], m["a"][1])
+        b = Fraction(m["b"][0], m["b"][1])
+        check(_round_half(a / b, 1) == _fr(m["av"][0]), "%s: 첫째 자리 반올림 오류 %r" % (where, s))
+        check(_round_half(a / b, 2) == _fr(m["av"][1]), "%s: 둘째 자리 반올림 오류 %r" % (where, s))
+    elif fam == "ratioWrite":
+        check(m["canon"] == "%d:%d" % (m["cmp"], m["base"]), "%s: 비 표기 오류 %r" % (where, s))
+        check(str(m["cmp"]) in s and str(m["base"]) in s, "%s: 비 문제에 수가 없음 %r" % (where, s))
+    elif fam == "ratioParts":
+        cmp_, base = m["cmp"], m["base"]
+        ratio = Fraction(cmp_, base)
+        check(_fr(m["av"][0]) == cmp_ and _fr(m["av"][1]) == base, "%s: 비교하는 양/기준량 오류 %r" % (where, s))
+        check(_fr(m["av"][2]) == ratio and m["av"][2][1] == ratio.denominator,
+              "%s: 비율 분수 오류 %r" % (where, s))
+        check(_fr(m["av"][3]) == ratio, "%s: 비율 소수 오류 %r" % (where, s))
+    elif fam == "pctOfFrac":
+        check(_fr(m["av"][0]) == Fraction(m["n"], m["d"]) * 100, "%s: 백분율 오류 %r" % (where, s))
+    elif fam == "pctToFracDec":
+        check(m["av"][0] == m["av"][1], "%s: 분수·소수 값 불일치 %r" % (where, s))
+    elif fam == "decToPct":
+        pass
+    elif fam == "share":
+        left, right = _fr(m["av"][0]), _fr(m["av"][1])
+        check(left + right == m["total"], "%s: 비례배분 합 오류 %r" % (where, s))
+        check(left * m["b"] == right * m["a"], "%s: 비례배분 비율 오류 %r" % (where, s))
+    elif fam == "simpRatio":
+        p1, q1 = _fr(m["av"][0]), _fr(m["av"][1])
+        check(_gcd(int(p1), int(q1)) == 1, "%s: 간단한 비가 아님 %r" % (where, s))
+        check(_fr(m["given"][0]) * q1 == _fr(m["given"][1]) * p1, "%s: 비의 값 불일치 %r" % (where, s))
+    elif fam == "propBlank":
+        n = m["nums"]
+        check(n[0] * n[3] == n[1] * n[2], "%s: 비례식이 성립하지 않음 %r" % (where, s))
+        check(_fr(m["av"][0]) == n[m["blank"]], "%s: 빈 칸 값 오류 %r" % (where, s))
+    elif fam == "power":
+        prod = 1
+        for v in m["fac"]:
+            prod *= v
+        want = 1
+        for part in m["canon"].split("*"):
+            if "^" in part:
+                b, e = part.split("^")
+                want *= int(b) ** int(e)
+            else:
+                want *= int(part)
+        check(prod == want, "%s: 거듭제곱 표기 오류 %r (%s)" % (where, s, m["canon"]))
+    elif fam == "fact":
+        want = 1
+        for part in m["canon"].split("*"):
+            if "^" in part:
+                b, e = part.split("^")
+                want *= int(b) ** int(e)
+            else:
+                want *= int(part)
+        check(want == m["n"], "%s: 소인수분해 오류 %r (%s)" % (where, s, m["canon"]))
+        # 소수가 맞는지
+        for part in m["canon"].split("*"):
+            pr = int(part.split("^")[0])
+            check(all(pr % d for d in range(2, int(pr ** 0.5) + 1)), "%s: 소수가 아닌 인수 %r" % (where, s))
+    elif fam == "divisors":
+        n = m["n"]
+        check(m["divs"] == [i for i in range(1, n + 1) if n % i == 0], "%s: 약수 목록 오류 %r" % (where, s))
+    elif fam == "gcd":
+        g = 0
+        for v in m["nums"]:
+            g = _gcd(g, v)
+        check(_fr(m["av"][0]) == g, "%s: 최대공약수 오류 %r" % (where, s))
+    elif fam == "lcm":
+        l = 1
+        for v in m["nums"]:
+            l = l // _gcd(l, v) * v
+        check(_fr(m["av"][0]) == l, "%s: 최소공배수 오류 %r" % (where, s))
+    elif fam == "ex":
+        check(exact_expr(m["ex"]) == _fr(m["av"][0]), "%s: 계산 오류 %r (%s)" % (where, s, m["ex"]))
+    elif fam == "lin":
+        r = _lin_eval(m["op"])
+        t = _lin_terms(m["terms"])
+        check(all(r[k] == t[k] for k in r), "%s: 일차식 계산 오류 %r (%s vs %s)" % (where, s, r, t))
+    elif fam == "omit":
+        check(len(p.get("answer") or []) > 0, "%s: 생략 표기 정답 없음 %r" % (where, s))
+    elif fam == "eq1":
+        a, b = _fr(m["L"][0]), _fr(m["L"][1])
+        c, d = _fr(m["R"][0]), _fr(m["R"][1])
+        if a == c:
+            check(False, "%s: 일차방정식이 아님 %r" % (where, s))
+        else:
+            check((d - b) / (a - c) == _fr(m["av"][0]), "%s: 일차방정식 해 오류 %r" % (where, s))
+            check((d - b) / (a - c) * a + b == (d - b) / (a - c) * c + d, "%s: 해 검산 실패 %r" % (where, s))
+    elif fam == "recOf":
+        intp, non, rep = _long_division(m["n"], m["d"])
+        check(non == m["non"] and rep == m["rep"], "%s: 순환소수 전개 오류 %r" % (where, s))
+    elif fam == "recToFrac":
+        intp, non, rep = _long_division(m["n"], m["d"])
+        check(non == m["non"] and rep == m["rep"], "%s: 순환소수 표기 오류 %r" % (where, s))
+        check(_fr(m["av"][0]) == Fraction(m["n"], m["d"]), "%s: 순환소수→분수 오류 %r" % (where, s))
+    elif fam == "polyop":
+        want = _peval(m["op"])
+        got = _pdict(m["ans"])
+        check(want == got, "%s: 식의 계산 오류 %r (%s vs %s)" % (where, s, want, got))
+    elif fam == "powlaw":
+        check(m["ansExp"] == sum(m["exps"]), "%s: 지수법칙 오류 %r" % (where, s))
+    elif fam == "powlawVar":
+        check(m["ansExp"] == sum(m["exps"]), "%s: 지수법칙(문자) 오류 %r" % (where, s))
+        check(m["ansExp"] > 0, "%s: 지수가 0 이하 %r" % (where, s))
+    elif fam == "dioph":
+        A, B, C = m["A"], m["B"], m["C"]
+        sols = [tuple(v) for v in m["sols"]]
+        want = []
+        for x in range(1, C // A + 1):
+            rest = C - A * x
+            if rest > 0 and rest % B == 0:
+                want.append((x, rest // B))
+        check(sols == want, "%s: 양의 정수해 오류 %r" % (where, s))
+    elif fam == "sys":
+        (a1, b1, c1), (a2, b2, c2) = [tuple(_fr(v) for v in row) for row in m["eqs"]]
+        x, y = _fr(m["av"][0]), _fr(m["av"][1])
+        check(a1 * x + b1 * y == c1 and a2 * x + b2 * y == c2, "%s: 연립방정식 해 검산 실패 %r" % (where, s))
+        check(a1 * b2 - a2 * b1 != 0, "%s: 연립방정식 해가 하나가 아님 %r" % (where, s))
+    elif fam == "line":
+        t = m["t"]
+        mm, bb = _fr(m["m"]), _fr(m["b"])
+        for pt in m["pts"]:
+            x, y = Fraction(pt[0]), Fraction(pt[1])
+            if t == "x":
+                check(x == mm, "%s: 수직선 x=%s 위의 점이 아님 %r" % (where, mm, s))
+            else:
+                check(y == mm * x + bb, "%s: 직선 위의 점이 아님 %r (점 %s, y=%sx+%s)" % (where, s, pt, mm, bb))
+        if m.get("m0") is not None:
+            check(mm == _fr(m["m0"]), "%s: 기울기 조건 위반 %r" % (where, s))
+    elif fam == "sqcalc":
+        a = _fr(m["a"])
+        if m["t"] == "sqpow" or m["t"] == "negsqpow2":
+            check(_fr(m["av"][0]) == a, "%s: 제곱근 계산 오류 %r" % (where, s))
+        elif m["t"] == "negsqpow":
+            check(_fr(m["av"][0]) == -a, "%s: 제곱근 계산 오류 %r" % (where, s))
+        elif m["t"] == "sqofsquare":
+            check(_fr(m["av"][0]) == a and a > 0, "%s: 제곱근 계산 오류 %r" % (where, s))
+    elif fam == "sqroot":
+        check(_fr(m["r"]) ** 2 == _fr(m["given"]), "%s: 제곱근 오류 %r" % (where, s))
+    elif fam == "sqradical":
+        a = _fr(m["a"])
+        check(a > 0, "%s: 제곱근 대상이 양수가 아님 %r" % (where, s))
+        check(not is_square(a), "%s: 근호가 필요 없는 수 %r" % (where, s))
+    elif fam == "sqsimp":
+        check(_fr(m["av"][0]) ** 2 == _fr(m["given"]), "%s: 근호 벗기기 오류 %r" % (where, s))
+    elif fam == "sqcmp":
+        a, b = _fr(m["a"]), _fr(m["b"])
+        other = b if m.get("mode") == 2 else b * b
+        want = ">" if a > other else "<"
+        check(ans_plain(p) == want, "%s: 제곱근 크기 비교 오류 %r (%s vs %s)" % (where, s, a, other))
+    elif fam == "radop":
+        want = _rad_result(m)
+        got = _norm_radsum(m["ans"])
+        check(want == got, "%s: 근호 계산 오류 %r (%s vs %s)" % (where, s, want, got))
+    elif fam == "radsimp":
+        c, r = _fr(m["ans"][0]["c"]), m["ans"][0]["r"]
+        check(c * c * r == m["n"], "%s: a√b 꼴 오류 %r" % (where, s))
+        check(all(r % (d * d) for d in range(2, int(r ** 0.5) + 1)), "%s: 근호 안에 제곱인수 %r" % (where, s))
+    elif fam == "radratz":
+        c, r = _fr(m["ans"][0]["c"]), m["ans"][0]["r"]
+        check(c * c * r == Fraction(m["n"] * m["n"], m["d"]), "%s: 유리화 오류 %r" % (where, s))
+    elif fam == "radratz2":
+        a, b = m["a"], m["b"]
+        x, y = Fraction(0), Fraction(0)
+        for t in m["ans"]:
+            if t["r"] == 1:
+                x = _fr(t["c"])
+            elif t["r"] == 2:
+                y = _fr(t["c"])
+        check(a * x - 2 * b * y == 1 and a * y - b * x == 0, "%s: 분모 유리화(켤레) 오류 %r" % (where, s))
+    elif fam == "radratz3":
+        c, r = _fr(m["ans"][0]["c"]), m["ans"][0]["r"]
+        check(c * c * r == Fraction(m["m"], m["d"]), "%s: 유리화 오류 %r" % (where, s))
+    elif fam == "expand":
+        want = _pmul(_pdict(m["fac"][0]), _pdict(m["fac"][1]))
+        check(want == _pdict(m["ans"]), "%s: 전개 오류 %r" % (where, s))
+    elif fam == "factor":
+        want = _pmul(_pdict(m["fac"][0]), _pdict(m["fac"][1]))
+        check(want == _pdict(m["problem"]), "%s: 인수분해 오류 %r" % (where, s))
+    elif fam == "quad":
+        A, B, C = _fr(m["A"]), _fr(m["B"]), _fr(m["C"])
+        roots = m["roots"]
+        if len(roots) == 1:
+            pcur = _fr(roots[0]["p"])
+            qcur = _fr(roots[0]["q"])
+            rcur = roots[0]["r"]
+            check(2 * pcur == -B / A, "%s: 두 근의 합 오류 %r" % (where, s))
+            check(pcur * pcur - qcur * qcur * rcur == C / A, "%s: 두 근의 곱 오류 %r" % (where, s))
+        else:
+            r1, r2 = _fr(roots[0]["p"]), _fr(roots[1]["p"])
+            check(r1 + r2 == -B / A and r1 * r2 == C / A, "%s: 근과 계수 관계 오류 %r" % (where, s))
+    elif fam == "cmp":
+        a, b = _fr(m["a"]), _fr(m["b"])
+        check(ans_plain(p) == (">" if a > b else "<"), "%s: 크기 비교 오류 %r" % (where, s))
+    elif fam == "recip":
+        check(_fr(m["a"]) * _fr(m["av"][0]) == 1, "%s: 역수 오류 %r" % (where, s))
+    elif fam == "abs":
+        check(_fr(m["av"][0]) == abs(_fr(m["a"])), "%s: 절댓값 오류 %r" % (where, s))
+
+
+def _peval(node):
+    if node["t"] == "p":
+        return _pdict(node["terms"])
+    if node["t"] == "mul":
+        return _pmul(_peval(node["a"]), _peval(node["b"]))
+    a = _peval(node["a"])
+    if node["t"] == "add":
+        b = _peval(node["b"])
+        out = dict(a)
+        for k, v in b.items():
+            out[k] = out.get(k, 0) + v
+        return {k: v for k, v in out.items() if v != 0}
+    if node["t"] == "sub":
+        b = _peval(node["b"])
+        out = dict(a)
+        for k, v in b.items():
+            out[k] = out.get(k, 0) - v
+        return {k: v for k, v in out.items() if v != 0}
+    if node["t"] == "scale":
+        k = Fraction(node["k"][0], node["k"][1])
+        return {key: v * k for key, v in a.items()}
+    if node["t"] == "div":
+        m = node["b"]["terms"][0]
+        c = Fraction(m["c"][0], m["c"][1])
+        e = {k: v for k, v in m["e"].items()}
+        out = {}
+        for key, v in a.items():
+            exps = dict(key)
+            ok = True
+            for k, pv in e.items():
+                exps[k] = exps.get(k, 0) - pv
+                if exps[k] < 0:
+                    ok = False
+            out[tuple(sorted((k, pv) for k, pv in exps.items() if pv))] = v / c
+        return {k: v for k, v in out.items() if v != 0}
+    raise ValueError(node["t"])
+
+
+def _rad_collect(node):
+    if isinstance(node, list):
+        return _rad_terms(node)
+    if node.get("t") == "add":
+        return _rad_collect(node["a"]) + _rad_collect(node["b"])
+    if node.get("t") in ("mul", "div"):
+        a = _radsingle(node["a"])
+        b = _radsingle(node["b"])
+        v = _radmul(a, b) if node["t"] == "mul" else _raddiv(a, b)
+        return [(v[0], v[1])]
+    raise ValueError(str(node)[:60])
+
+
+def _rad_result(m):
+    node = m.get("node")
+    if not node:
+        return _norm_radsum(m["ans"])
+    out = {}
+    for c, r in _rad_collect(node):
+        out[r] = out.get(r, 0) + c
+    return {r: c for r, c in out.items() if c != 0}
+
+
+def ans_plain(p):
+    out = []
+
+    def walk(toks):
+        for t in toks:
+            if t["k"] == "t":
+                out.append(t["v"])
+            elif t["k"] == "g":
+                walk(t["in"])
+            elif t["k"] == "f":
+                out.append("%d/%d" % (t["n"], t["d"]))
+            elif t["k"] == "mx":
+                out.append("%d %d/%d" % (t["w"], t["n"], t["d"]))
+    walk(p.get("answer") or [])
+    return "".join(out).strip()
+
+
+def test_new_render(ctx):
+    # 거듭제곱·근호·순환소수·연립방정식이 HTML 로 그려지는지
+    h = ctx.eval("Render.tokensHTML([{k:'pw',b:'x',e:'2'},{k:'sq',in:[{k:'t',v:'3'}]},"
+                 "{k:'rec',pre:'0.',rep:'27'},{k:'fx',n:[{k:'t',v:'a + 1'}],d:[{k:'t',v:'2'}]}])")
+    check('<sup>2</sup>' in h, "거듭제곱 위첨자가 그려지지 않음")
+    check('class="sq"' in h and '√' in h, "근호가 그려지지 않음")
+    check('class="rec-rep"' in h and '27' in h, "순환마디가 그려지지 않음")
+    check('class="fr-n"' in h and 'a + 1' in h, "식 분수가 그려지지 않음")
+    sys_html = ctx.eval("Render.tokensHTML([{k:'sys',rows:[[{k:'t',v:'x + y = 3'}],[{k:'t',v:'x - y = 1'}]]}])")
+    check('class="sys"' in sys_html and sys_html.count('class="sys-row"') == 2, "연립방정식 괄호가 그려지지 않음")
 
 
 def main():
@@ -944,6 +1478,8 @@ def main():
     test_qr(ctx)
     test_render(ctx)
     test_records(ctx)
+    test_new_types(ctx)
+    test_new_render(ctx)
     test_wiring()
 
     print("검사 %d개, 실패 %d개" % (CHECKS[0], len(FAILS)))

@@ -166,7 +166,12 @@
       { value: '4-1', label: '초4 1학기' },
       { value: '4-2', label: '초4 2학기' },
       { value: '5-1', label: '초5 1학기' },
-      { value: '5-2', label: '초5 2학기' }
+      { value: '5-2', label: '초5 2학기' },
+      { value: '6-1', label: '초6 1학기' },
+      { value: '6-2', label: '초6 2학기' },
+      { value: 'm1-1', label: '중1 1학기' },
+      { value: 'm2-1', label: '중2 1학기' },
+      { value: 'm3-1', label: '중3 1학기' }
     ], state.diagGrade, function (v) { state.diagGrade = v; renderDiag(); });
     var list = menuOf('diag', function (m) { return m.grade === state.diagGrade; });
     renderList($('diagList'), list);
@@ -174,21 +179,24 @@
 
   function soonText(label) {
     return '<div class="soon"><b>' + Render.esc(label) + '</b> 목차는 아직 준비 중입니다.<br>' +
-      '지금은 초3~초5 연산과 초4-1 각도까지 쓸 수 있어요.</div>';
+      '지금은 초3~초6, 중1~중3 1학기 연산과 초4-1 각도까지 쓸 수 있어요.</div>';
   }
 
   var GRADE_TABS = [
     { value: '1', label: '초1', soon: true }, { value: '2', label: '초2', soon: true },
     { value: '3', label: '초3' }, { value: '4', label: '초4' },
-    { value: '5', label: '초5' }, { value: '6', label: '초6', soon: true },
-    { value: 'm1', label: '중1', soon: true }, { value: 'm2', label: '중2', soon: true },
-    { value: 'm3', label: '중3', soon: true }
+    { value: '5', label: '초5' }, { value: '6', label: '초6' },
+    { value: 'm1', label: '중1' }, { value: 'm2', label: '중2' },
+    { value: 'm3', label: '중3' }
   ];
-  var SEMESTERS = { '3': ['3-1', '3-2'], '4': ['4-1', '4-2'], '5': ['5-1', '5-2'] };
+  var SEMESTERS = { '3': ['3-1', '3-2'], '4': ['4-1', '4-2'], '5': ['5-1', '5-2'],
+    '6': ['6-1', '6-2'], 'm1': ['m1-1'], 'm2': ['m2-1'], 'm3': ['m3-1'] };
   var SEM_LABEL = {
     '3-1': '초3-1 (1학기)', '3-2': '초3-2 (2학기)',
     '4-1': '초4-1 (1학기)', '4-2': '초4-2 (2학기)',
-    '5-1': '초5-1 (1학기)', '5-2': '초5-2 (2학기)'
+    '5-1': '초5-1 (1학기)', '5-2': '초5-2 (2학기)',
+    '6-1': '초6-1 (1학기)', '6-2': '초6-2 (2학기)',
+    'm1-1': '중1-1 (1학기)', 'm2-1': '중2-1 (1학기)', 'm3-1': '중3-1 (1학기)'
   };
 
   function renderGrade() {
