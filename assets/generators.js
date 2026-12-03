@@ -4328,9 +4328,11 @@ var MathGen = (function () {
       list.push(sections[i]);
     }
     var total = counts.reduce(function (a, b) { return a + b; }, 0);
+    var isTotal = label.indexOf('전체') >= 0;
     add({
       id: id, tab: 'diag', grade: grade, label: label, kind: 'diag',
-      title: titleOf(grade, '전체 진단테스트'), subtitle: titleOf(grade, '전체'),
+      title: titleOf(grade, isTotal ? '전체 진단테스트' : label),
+      subtitle: titleOf(grade, isTotal ? '전체' : label),
       fixedCount: total, layout: 'cols1', sections: list, make: diagMake(defs)
     });
   }
