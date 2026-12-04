@@ -975,6 +975,17 @@ def test_solver(ctx):
     empty = j("Solve.grade(%s,[])" % json.dumps(cells))
     check(empty["correct"] == 0 and empty["blank"] == 100 and abs(empty["errorRate"] - 100) < 1e-9,
           "빈 답 채점 오류")
+    # 기록은 100칸을 다 채운 판만 남긴다
+    full = j("Solve.grade(%s,%s)" % (json.dumps(cells), json.dumps([str(i + 1) for i in range(100)])))
+    check(full["blank"] == 0 and j("Solve.shouldSave(%s)" % json.dumps(full)) is True,
+          "다 채운 판을 기록하지 않음")
+    check(j("Solve.shouldSave(%s)" % json.dumps(res)) is False, "안 쓴 칸이 있는데 기록하려 함")
+    check(j("Solve.shouldSave(%s)" % json.dumps(empty)) is False, "빈 답을 기록하려 함")
+    partial = j("Solve.grade(%s,%s)" % (json.dumps(cells),
+                                        json.dumps([str(i + 1) for i in range(10)] + [""] * 90)))
+    check(partial["blank"] == 90 and j("Solve.shouldSave(%s)" % json.dumps(partial)) is False,
+          "중간 채점이 기록 대상이 됨 (%d칸 비었음)" % partial["blank"])
+    check(j("Solve.shouldSave(null)") is False, "빈 결과가 기록 대상이 됨")
 
     # ---------- 시간 표시 · 목표 ----------
     check(j("Solve.fmtSec(42)") == "42초", "초 표시 오류")

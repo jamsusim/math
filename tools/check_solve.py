@@ -160,6 +160,26 @@ def main():
         page.wait_for_timeout(400)
         shot("%s-08-week-graph.png" % prefix)
 
+        # ---------- 중간 채점은 기록에 남기지 않는지 ----------
+        page.locator("#recClose").click()
+        page.wait_for_timeout(300)
+        page.locator("#btnSolve").click()
+        page.wait_for_timeout(300)
+        page.locator('[data-act="start"]').click()
+        page.wait_for_timeout(300)
+        page.click('[data-cell="0"]')
+        page.click('[data-key="5"]')
+        page.click('[data-key="grade"]')
+        page.wait_for_timeout(400)
+        note = page.eval_on_selector(".sv-note", "e => e.textContent")
+        count2 = page.evaluate("""() => {
+          const raw = localStorage.getItem('mathPractice.records.v2');
+          return raw ? JSON.parse(raw).items.filter(r => r.kind === 'grid10').length : 0;
+        }""")
+        print("  중간 채점 안내:", note)
+        print("  중간 채점 뒤 기록 수:", count2)
+        shot("%s-09-partial-grade.png" % prefix)
+
         print("  JS 오류:", errors if errors else "없음")
         browser.close()
 

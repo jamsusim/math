@@ -201,7 +201,9 @@ var Solver = (function () {
     h += '<button type="button" data-act="again">다시 풀기</button>';
     h += '<button type="button" data-act="close">닫기</button>';
     h += '</div>';
-    h += '<p class="sv-note">채점한 기록은 이 기기에 자동으로 쌓여 그래프에 그려집니다.</p>';
+    h += '<p class="sv-note">' + (g.blank > 0
+      ? '안 쓴 칸이 ' + g.blank + '칸 있어서 이번 판은 기록에 저장하지 않았어요. 100칸을 다 채워 채점하면 자동으로 쌓입니다.'
+      : '채점한 기록은 이 기기에 자동으로 쌓여 한 달 그래프에 그려집니다.') + '</p>';
     return h + '</div>';
   }
 
@@ -300,7 +302,7 @@ var Solver = (function () {
     stopTimer();
     st.result = Solve.grade(st.cells, st.inputs);
     st.phase = 'done';
-    if (!st.saved) {
+    if (!st.saved && Solve.shouldSave(st.result)) {
       st.saved = true;
       if (st.onSaved) {
         try {

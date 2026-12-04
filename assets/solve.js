@@ -120,9 +120,15 @@ var Solve = (function () {
     };
   }
 
-  /* 채점 결과 → 기록 저장 입력값 (한 판 = 100칸, sets 1) */
-  function recordInput(result, sec) {
+  /* 기록으로 저장할 결과인가 — 100칸을 다 채워 채점한 판만 남긴다.
+     중간에 '채점하기'를 눌러 안 쓴 칸이 있으면 결과만 보여 주고 기록은 남기지 않는다. */
+  function shouldSave(result) {
     result = result || {};
+    return (Number(result.total) || 0) > 0 && (Number(result.blank) || 0) === 0;
+  }
+
+  /* 채점 결과 → 기록 저장 입력값 (한 판 = 100칸, sets 1) */
+  function recordInput(result, sec) {    result = result || {};
     var total = Number(result.total) || 0;
     return {
       total: total,
@@ -156,6 +162,7 @@ var Solve = (function () {
     fmtSec: fmtSec,
     fmtClock: fmtClock,
     goal: goal,
+    shouldSave: shouldSave,
     recordInput: recordInput,
     windowStart: windowStart
   };
