@@ -34,12 +34,13 @@ def check(cond, msg):
 
 def load_ctx():
     ctx = quickjs.Context()
-    for name in ("qr.js", "generators.js", "renderer.js", "records.js"):
+    for name in ("qr.js", "generators.js", "renderer.js", "records.js", "solve.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
         src = src.replace("if (typeof module !== 'undefined') module.exports = QR;", "")
         src = src.replace("if (typeof module !== 'undefined') module.exports = MathGen;", "")
         src = src.replace("if (typeof module !== 'undefined') module.exports = Render;", "")
         src = src.replace("if (typeof module !== 'undefined') module.exports = Records;", "")
+        src = src.replace("if (typeof module !== 'undefined') module.exports = Solve;", "")
         ctx.eval(src)
     return ctx
 
@@ -909,6 +910,138 @@ def test_records(ctx):
     check(none == "", "값이 없는데 그래프를 그렸음")
 
 
+# ---------------------------------------------------------------- 10×10 바로 풀기
+def test_solver(ctx):
+    def j(expr):
+        return _j(ctx, expr)
+
+    # ---------- 표 → 칸 (덧셈·뺄셈·곱셈 모두) ----------
+    for tid, fn in (("g10-add", lambda a, b: a + b),
+                    ("g10-sub20", lambda a, b: a - b),
+                    ("g10-mul", lambda a, b: a * b)):
+        sheet = gen(ctx, tid, "261204-31337", 2)
+        sjs = json.dumps(sheet, ensure_ascii=False)
+        check(j("Solve.setCountOf(%s)" % sjs) == 2, "%s 판 수 오류" % tid)
+        for si in range(2):
+            gjs = json.dumps(sheet["problems"][si], ensure_ascii=False)
+            check(j("Solve.gridOf(%s,%d).op" % (sjs, si)) == sheet["problems"][si]["op"],
+                  "%s %d판 연산 기호 오류" % (tid, si + 1))
+            cells = j("Solve.cellsOf(%s)" % gjs)
+            check(len(cells) == 100, "%s %d판 칸 수가 100이 아님 (%d)" % (tid, si + 1, len(cells)))
+            grid = sheet["problems"][si]
+            bad = 0
+            for k, c in enumerate(cells):
+                r, col = divmod(k, 10)
+                if c["answer"] != fn(grid["cols"][col], grid["rows"][r]):
+                    bad += 1
+                if c["row"] != r or c["col"] != col:
+                    bad += 1
+                if c["a"] != grid["cols"][col] or c["b"] != grid["rows"][r]:
+                    bad += 1
+            check(bad == 0, "%s %d판 칸 정답·위치 오류 %d개" % (tid, si + 1, bad))
+    check(j("Solve.gridOf(null,0)") is None, "문제지가 없는데 표가 나옴")
+    check(j("Solve.cellsOf(null)") == [], "표가 없는데 칸이 나옴")
+    check(j("Solve.answerOf('+',7,8)") == 15 and j("Solve.answerOf('×',7,8)") == 56,
+          "Solve.answerOf 오류")
+    check(j("Solve.answerOf('-',12,3)") == 9, "Solve.answerOf 뺄셈 오류")
+    check(j("Solve.labelOf({a:7,op:'×',b:8})") == "7 × 8", "상태바 문제 표시 오류")
+    check(j("Solve.labelOf(null)") == "", "빈 칸 문제 표시 오류")
+
+    # ---------- 숫자 입력 ----------
+    check(j("Solve.digitsOf('12a34')") == "123", "숫자만 남기기 오류")
+    check(j("Solve.digitsOf('12345')") == "123", "세 자리 제한 오류")
+    check(j("Solve.digitsOf(null)") == "", "빈 입력 오류")
+    check(j("Solve.digitsOf('007')") == "007", "앞자리 0 처리 오류")
+
+    # ---------- 채점 ----------
+    cells = [{"i": i, "row": i // 10, "col": i % 10, "a": i, "b": 1, "op": "+", "answer": i + 1}
+             for i in range(100)]
+    inputs = [str(i + 1) for i in range(100)]
+    inputs[0] = "99"     # 틀린 칸
+    inputs[1] = ""       # 안 쓴 칸
+    inputs[2] = "003"    # 앞자리 0 을 붙여도 맞음
+    res = j("Solve.grade(%s,%s)" % (json.dumps(cells), json.dumps(inputs)))
+    check(res["total"] == 100, "채점 총 칸 수 오류")
+    check(res["correct"] == 98, "맞은 칸 수 오류 (%d)" % res["correct"])
+    check(res["wrong"] == 1, "틀린 칸 수 오류 (%d)" % res["wrong"])
+    check(res["blank"] == 1, "안 쓴 칸 수 오류 (%d)" % res["blank"])
+    check(res["filled"] == 99, "쓴 칸 수 오류")
+    check(abs(res["errorRate"] - 2.0) < 1e-9, "채점 오답률 오류 (%s)" % res["errorRate"])
+    check(res["marks"][0]["status"] == "no" and res["marks"][0]["given"] == "99" and
+          res["marks"][0]["answer"] == 1, "틀린 칸 표시 오류")
+    check(res["marks"][1]["status"] == "blank" and res["marks"][1]["answer"] == 2, "안 쓴 칸 표시 오류")
+    check(res["marks"][2]["status"] == "ok", "앞자리 0 정답 처리 오류")
+    check(res["marks"][99]["status"] == "ok", "마지막 칸 채점 오류")
+    empty = j("Solve.grade(%s,[])" % json.dumps(cells))
+    check(empty["correct"] == 0 and empty["blank"] == 100 and abs(empty["errorRate"] - 100) < 1e-9,
+          "빈 답 채점 오류")
+
+    # ---------- 시간 표시 · 목표 ----------
+    check(j("Solve.fmtSec(42)") == "42초", "초 표시 오류")
+    check(j("Solve.fmtSec(0)") == "0초", "0초 표시 오류")
+    check(j("Solve.fmtSec(125)") == "125초", "두 자리 분 초 표시 오류")
+    check(j("Solve.fmtClock(75)") == "01:15", "분:초 표시 오류")
+    check(j("Solve.fmtClock(0)") == "00:00", "0:00 표시 오류")
+    check(j("Solve.fmtClock(605)") == "10:05", "10분 표시 오류")
+    g_ok = j("Solve.goal(75,120)")
+    check(g_ok["achieved"] is True and g_ok["diffSec"] == 45 and "달성" in g_ok["text"],
+          "2분 목표 달성 판정 오류")
+    g_no = j("Solve.goal(135,120)")
+    check(g_no["achieved"] is False and g_no["diffSec"] == 15 and "느려요" in g_no["text"],
+          "2분 목표 미달 판정 오류")
+    check(j("Solve.goal(120,120).achieved") is True, "딱 2분은 달성")
+
+    # ---------- 채점 결과 → 기록 ----------
+    inp = j("Solve.recordInput(%s,75)" % json.dumps(res))
+    check(inp["total"] == 100 and inp["wrong"] == 2 and inp["sets"] == 1 and inp["timeSec"] == 75,
+          "기록 입력값 오류 %s" % inp)
+    rec = j("Records.recordFromSheet(%s,%s,{date:'2026-12-04',seq:11})" %
+            (json.dumps(_grid_sheet(), ensure_ascii=False), json.dumps(inp)))
+    check(rec["total"] == 100 and rec["correct"] == 98 and rec["wrong"] == 2, "바로 풀기 기록 값 오류")
+    check(rec["timeSec"] == 75 and rec["perSetSec"] == 75, "바로 풀기 기록 시간 오류 (%s)" % rec["perSetSec"])
+    check(rec["targetSec"] == 120 and rec["sets"] == 1, "바로 풀기 기록 목표/판수 오류")
+    check(rec["kind"] == "grid10" and rec["op"] == "+", "바로 풀기 기록 종류 오류")
+    check(rec["sheetNo"] == "261202-20202", "바로 풀기 기록 문제번호 오류")
+
+    # ---------- 한 달(30일) 창 ----------
+    check(j("Solve.windowStart('2026-12-04',30)") == "2026-11-05", "30일 창 시작 오류")
+    check(j("Solve.windowStart('2026-03-01',7)") == "2026-02-23", "7일 창 시작 오류")
+    check(j("Solve.windowStart('2026-12-04',1)") == "2026-12-04", "1일 창 시작 오류")
+    check(j("Records.isoShift('2026-12-04',-29)") == "2026-11-05", "isoShift 오류")
+    check(j("Records.isoShift('2026-01-02',-2)") == "2025-12-31", "isoShift 해 넘김 오류")
+
+    raw = [
+        {"date": "2026-12-04", "typeId": "g10-add", "kind": "grid10", "sets": 1, "total": 100, "correct": 96, "timeSec": 95},
+        {"date": "2026-12-01", "typeId": "g10-mul", "kind": "grid10", "sets": 1, "total": 100, "correct": 90, "timeSec": 150},
+        {"date": "2026-11-10", "typeId": "g10-add", "kind": "grid10", "sets": 1, "total": 100, "correct": 88, "timeSec": 160},
+        {"date": "2026-10-20", "typeId": "g10-add", "kind": "grid10", "sets": 1, "total": 100, "correct": 80, "timeSec": 200},
+    ]
+    items = _migrate(ctx, raw)["items"]
+    ijs = json.dumps(items, ensure_ascii=False)
+    check(j("Records.filter(%s,{mode:'grid',days:7,today:'2026-12-04'}).length" % ijs) == 2,
+          "최근 7일 필터 오류")
+    check(j("Records.filter(%s,{mode:'grid',days:30,today:'2026-12-04'}).length" % ijs) == 3,
+          "한 달(30일) 필터 오류")
+    check(j("Records.filter(%s,{mode:'grid'}).length" % ijs) == 4, "전체 필터 오류")
+    window = j("Records.filter(%s,{mode:'grid',days:30,today:'2026-12-04'})" % ijs)
+    check(window[0]["date"] == "2026-11-10" and window[-1]["date"] == "2026-12-04",
+          "한 달 창 정렬 오류 %s" % [w["date"] for w in window])
+    series = j("Records.daySeries(%s,{limit:30})" % json.dumps(window, ensure_ascii=False))
+    check(len(series) == 3, "한 달 날짜별 묶기 오류 (%d)" % len(series))
+    check(series[-1]["timeSec"] == 95 and abs(series[-1]["errorRate"] - 4) < 1e-9, "한 달 그래프 값 오류")
+    check(series[0]["label"] == "11/10", "한 달 날짜 라벨 오류")
+
+    month_svg = ctx.eval("Records.svgChart({points:%s,target:120,kind:'time'})" %
+                         json.dumps([{"label": "11/%02d" % ((i % 28) + 1), "value": 95 + i * 3} for i in range(30)]))
+    check("<svg" in month_svg and "NaN" not in month_svg and "undefined" not in month_svg,
+          "30일 그래프 생성 오류")
+    check("ch-target" in month_svg and "2:00" in month_svg, "30일 그래프에 2분 목표선이 없음")
+    check(month_svg.count("<circle") == 30, "30일 그래프 점 개수 오류")
+    check(month_svg.count("<text") < 80, "30일 그래프 라벨이 너무 많음")
+
+
+# ---------------------------------------------------------------- 화면 연결
+
 def test_wiring():
     html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
     sw = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
@@ -916,13 +1049,28 @@ def test_wiring():
     check("assets/records.js" in html, "index.html 에 records.js 가 없음")
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
-    check("math-practice-v5" in sw, "sw.js 캐시 버전이 v5 가 아님")
+    check("math-practice-v6" in sw, "sw.js 캐시 버전이 v6 가 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
     for key in ("mathPractice.records.v2", "openRecords", "weakUnits", "svgChart", "recTypeSel"):
         check(key in app, "app.js 에 %s 가 없음" % key)
     check("newSheet" in app and "buildSheets" in app, "기존 기능이 사라짐")
+
+    # ---------- 10×10 바로 풀기 화면 연결 ----------
+    check("assets/solve.js" in html, "index.html 에 solve.js 가 없음")
+    check("assets/solver.js" in html, "index.html 에 solver.js 가 없음")
+    check(html.find("solve.js") < html.find("assets/app.js"), "solve.js 가 app.js 보다 뒤에 있음")
+    check(html.find("solver.js") < html.find("assets/app.js"), "solver.js 가 app.js 보다 뒤에 있음")
+    check("'./assets/solve.js'" in sw and "'./assets/solver.js'" in sw, "sw.js 캐시 목록에 새 파일이 없음")
+    check('id="btnSolve"' in html and "화면에서 바로 풀기" in html, "바로 풀기 버튼이 없음")
+    check('id="solveOverlay"' in html and 'id="svBody"' in html, "바로 풀기 화면 요소가 없음")
+    check("openSolver" in app and "Solver.open" in app, "app.js 에 바로 풀기 연결이 없음")
+    check("recView.period" in app and "data-period" in app, "기간(한 달) 전환이 없음")
+    for key in ("svClock", "sv-pad", "채점하기", "다음 칸"):
+        check(key in html or key in open(os.path.join(ROOT, "assets", "solver.js"), encoding="utf-8").read(),
+              "solver 화면에 %s 가 없음" % key)
+    check("btnSolve" in app, "app.js 가 바로 풀기 버튼을 쓰지 않음")
 
 
 # ---------------------------------------------------------------- 초6 ~ 중3 검사
@@ -1478,6 +1626,7 @@ def main():
     test_qr(ctx)
     test_render(ctx)
     test_records(ctx)
+    test_solver(ctx)
     test_new_types(ctx)
     test_new_render(ctx)
     test_wiring()

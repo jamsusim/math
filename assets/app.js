@@ -325,6 +325,8 @@
     }
     $('sheetArea').innerHTML = state.sheets.map(function (s) { return Render.paperHTML(s); }).join('');
     var first = state.sheets[0];
+    var solveBtn = $('btnSolve');
+    if (solveBtn) solveBtn.classList.toggle('hidden', !(first && first.kind === 'grid10'));
     $('sheetMeta').textContent = '문제번호 ' + first.sheetNo + ' · ' + first.title +
       ' · ' + (first.kind === 'grid10' ? '10×10칸 2세트(200문항) · 한 판 2분 목표' : first.problems.length + '문제') +
       (state.pages > 1 ? ' · ' + state.pages + '장' : '');
@@ -336,6 +338,26 @@
     buildSheets();
     toast('새 문제를 뽑았어요 · 문제번호 ' + state.sheets[0].sheetNo);
     $('sheetArea').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /* ---------------- 10×10칸 화면에서 바로 풀기 ---------------- */
+  function openSolver() {
+    var sheet = state.sheets[0];
+    if (!sheet || sheet.kind !== 'grid10') { toast('10×10칸 문제에서만 바로 풀 수 있어요'); return; }
+    Solver.open(sheet, {
+      onSaved: function (input) {
+        var rec = addRecord(sheet, input);
+        var t = Records.metricSec(rec);
+        toast('기록에 저장했어요 · ' + rec.correct + '/' + rec.total +
+          (t === null ? '' : ' · ' + Records.fmtClock(t)) + ' · 오답 ' + Records.pctText(rec.errorRate));
+        return rec;
+      },
+      onShowRecords: function () {
+        recView.period = '30';
+        recView.op = 'all';
+        openRecords('grid');
+      }
+    });
   }
 
   /* ---------------- 인쇄 ---------------- */
@@ -508,7 +530,8 @@
     var items = loadRecords();
     var box = $('recordsBody');
     if (!items.length) {
-      box.innerHTML = '<div class="empty">아직 기록이 없어요. 문제지의 <b>답지 보기 → 답지 체크</b>에 <b>걸린 시간</b>과 <b>틀린 개수</b>를 넣으면 날짜별 그래프가 그려집니다.</div>' +
+      box.innerHTML = '<div class="empty">아직 기록이 없어요. 10×10칸은 <b>화면에서 바로 풀기</b>로 풀면 시간·오답이 바로 쌓이고, ' +
+        '종이 문제지는 <b>답지 보기 → 답지 체크</b>로 넣을 수 있어요.</div>' +
         '<div class="rec-actions"><button type="button" id="recOpenBtn">기록·그래프 열기</button>' +
         '<button type="button" id="recPrintBtn">기록표 인쇄</button></div>';
       return;
@@ -554,7 +577,8 @@
   }
 
   /* ---------------- 기록 · 그래프 화면 ---------------- */
-  var recView = { open: false, tab: 'grid', op: 'all', typeId: 'all', addOpen: false };
+  var recView = { open: false, tab: 'grid', op: 'all', period: '30', typeId: 'all', addOpen: false };
+  var PERIODS = [['7', '최근 7일'], ['30', '한 달(30일)'], ['all', '전체']];
 
   function openRecords(tab) {
     if (tab === 'grid' || tab === 'calc') recView.tab = tab;
@@ -581,21 +605,36 @@
 
   function gridTabHTML(items) {
     var all = Records.filter(items, { mode: 'grid' });
-    var list = Records.filter(all, { op: recView.op });
+    var period = recView.period || '30';
+    var days = period === 'all' ? null : Number(period);
+    var today = Records.isoDate(new Date());
+    var list = Records.filter(all, { op: recView.op, days: days, today: today });
     var st = Records.stats(list);
-    var series = Records.daySeries(list, { limit: 24 });
+    var series = Records.daySeries(list, { limit: days || 90 });
+    var inTarget = 0;
+    list.forEach(function (r) {
+      var t = Records.metricSec(r);
+      if (t !== null && t <= Records.TARGET_SEC) inTarget++;
+    });
 
     var chips = '';
     [['all', '전체'], ['+', '덧셈'], ['-', '뺄셈'], ['×', '곱셈']].forEach(function (c) {
       chips += '<button type="button" class="chip' + (recView.op === c[0] ? ' on' : '') + '" data-op="' +
         Render.esc(c[0]) + '">' + c[1] + '</button>';
     });
+    var perChips = '';
+    PERIODS.forEach(function (c) {
+      perChips += '<button type="button" class="chip' + (period === c[0] ? ' on' : '') + '" data-period="' +
+        c[0] + '">' + c[1] + '</button>';
+    });
+    var rangeLabel = period === 'all' ? '전체 기록' : (period === '7' ? '최근 7일' : '최근 한 달(30일)');
 
     var h = '<div class="rec-card"><div class="chips">' + chips + '</div>';
+    h += '<div class="chips">' + perChips + '</div>';
     if (!list.length) {
       h += '<div class="rec-empty">' + (all.length
-        ? '이 유형의 기록은 아직 없어요.'
-        : '10×10칸 기록이 아직 없어요.<br>문제지에서 <b>답지 보기 → 답지 체크</b>에 시간과 틀린 칸을 넣어 보세요.') + '</div>';
+        ? (rangeLabel + '에 기록이 없어요. 기간을 넓혀 보세요.')
+        : '10×10칸 기록이 아직 없어요.<br>문제지에서 <b>화면에서 바로 풀기</b>로 풀면 시간·오답이 바로 기록되고,<br><b>답지 보기 → 답지 체크</b>로 종이 문제지를 넣을 수도 있어요.') + '</div>';
     } else {
       var latest = null;
       list.slice().reverse().some(function (r) {
@@ -606,16 +645,17 @@
       var goal = latest === null ? '목표 2:00' : (latest <= Records.TARGET_SEC
         ? '목표보다 ' + Records.fmtDur(Records.TARGET_SEC - latest) + ' 남음'
         : '목표보다 ' + Records.fmtDur(latest - Records.TARGET_SEC) + ' 느림');
+      h += '<p class="rec-note">' + Render.esc(rangeLabel) + ' · ' + series.length + '일 기록 · ' + st.n + '판 · 2분 안에 ' + inTarget + '판</p>';
       h += '<div class="rec-sum">' +
         kpiCard('최근 판당', latest === null ? '—' : Records.fmtClock(latest), goal) +
         kpiCard('최고 기록', st.bestSec === null ? '—' : Records.fmtClock(st.bestSec), '목표 2:00') +
         kpiCard('오답률', Records.pctText(st.errorRate), st.n + '회 · ' + st.total + '칸') +
         '</div>';
-      h += '<h4 class="rec-h">판당 걸린 시간 <em>점선 = 2분 목표</em></h4>';
+      h += '<h4 class="rec-h">판당 걸린 시간 <em>' + Render.esc(rangeLabel) + ' · 점선 = 2분 목표</em></h4>';
       h += Records.svgChart({
         points: series.map(function (d) { return { label: d.label, value: d.timeSec }; }),
         target: Records.TARGET_SEC, kind: 'time',
-        aria: '10×10칸 판당 걸린 시간 그래프'
+        aria: '10×10칸 판당 걸린 시간 그래프 (' + rangeLabel + ')'
       }) || '<div class="rec-empty">시간을 넣은 기록이 아직 없어요.</div>';
       h += '<h4 class="rec-h">오답률 <em>날짜별</em></h4>';
       h += Records.svgChart({
@@ -804,6 +844,8 @@
     if (seg) { recView.tab = seg.getAttribute('data-seg'); renderRecView(); return; }
     var op = t.closest('[data-op]');
     if (op) { recView.op = op.getAttribute('data-op'); renderRecView(); return; }
+    var per = t.closest('[data-period]');
+    if (per) { recView.period = per.getAttribute('data-period'); renderRecView(); return; }
     var del = t.closest('[data-del]');
     if (del) { deleteRecord(del.getAttribute('data-del')); return; }
     var rep = t.closest('[data-repick]');
@@ -952,6 +994,7 @@
     $('dockPrintAns').onclick = function () { printPapers(true); };
     $('dockNew').onclick = newSheet;
     $('btnNew').onclick = newSheet;
+    $('btnSolve').onclick = openSolver;
     $('dockRecords').onclick = printRecords;
     $('btnRecords').onclick = function () { openRecords(); };
     $('recClose').onclick = closeRecords;

@@ -23,6 +23,15 @@ var Records = (function () {
   function isoDate(d) {
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
+  /* '2026-12-04' 에서 -29일 → '2026-11-05' (오늘 포함 30일 창의 시작) */
+  function isoShift(iso, days) {
+    var p = String(iso || '').split('-');
+    if (p.length !== 3) return '';
+    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    if (isNaN(d.getTime())) return '';
+    d.setDate(d.getDate() + (Number(days) || 0));
+    return isoDate(d);
+  }
   function mdLabel(iso) {
     var p = String(iso || '').split('-');
     if (p.length < 3) return String(iso || '');
@@ -171,12 +180,15 @@ var Records = (function () {
     });
   }
 
-  /* q = { mode:'grid'|'calc'|'all', op:'+'|'-'|'×'|'all', typeId } */
+  /* q = { mode:'grid'|'calc'|'all', op:'+'|'-'|'×'|'all', typeId,
+           days:30, today:'2026-12-04' }  — days 가 있으면 오늘 포함 그 일수 안의 기록만 */
   function filter(items, q) {
     q = q || {};
     var mode = q.mode || 'all';
     var op = q.op || 'all';
     var typeId = q.typeId || 'all';
+    var today = q.today || isoDate(new Date());
+    var from = q.days ? isoShift(today, -(Math.max(1, Math.round(Number(q.days))) - 1)) : '';
     var out = [];
     (items || []).forEach(function (r) {
       if (!r) return;
@@ -184,6 +196,8 @@ var Records = (function () {
       if (mode === 'calc' && isGrid(r)) return;
       if (op !== 'all' && opOf(r) !== op) return;
       if (typeId !== 'all' && (r.menuId || r.typeId) !== typeId) return;
+      if (from && String(r.date || '') < from) return;
+      if (from && String(r.date || '') > today) return;
       out.push(r);
     });
     return sortByTime(out);
@@ -485,6 +499,7 @@ var Records = (function () {
     labelOf: labelOf,
     mdLabel: mdLabel,
     isoDate: isoDate,
+    isoShift: isoShift,
     normalize: normalize,
     migrate: migrate,
     filter: filter,

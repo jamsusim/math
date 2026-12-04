@@ -104,6 +104,7 @@
     </div>
     <p class="meta-line" id="sheetMeta"></p>
     <div class="toolbar">
+      <button type="button" class="solve wide hidden" id="btnSolve">화면에서 바로 풀기 · 10×10</button>
       <button type="button" class="primary" id="btnPrint">문제 인쇄</button>
       <button type="button" class="warm" id="btnPrintAns">문제 + 답 인쇄</button>
       <button type="button" id="btnAnswer">답지 보기</button>
@@ -152,6 +153,17 @@
   </div>
 </div>
 
+<div class="overlay solve-overlay" id="solveOverlay" role="dialog" aria-modal="true" aria-label="10×10칸 화면에서 바로 풀기">
+  <div class="solve-shell">
+    <div class="sv-bar">
+      <strong id="svTitle">10×10칸 바로 풀기</strong>
+      <span class="grow"></span>
+      <button type="button" class="close" id="svClose">닫기</button>
+    </div>
+    <div id="svBody"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div id="printRoot"></div>
 
@@ -159,6 +171,8 @@
 <script src="assets/generators.js"></script>
 <script src="assets/renderer.js"></script>
 <script src="assets/records.js"></script>
+<script src="assets/solve.js"></script>
+<script src="assets/solver.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>
