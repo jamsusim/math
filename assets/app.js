@@ -327,6 +327,8 @@
     var first = state.sheets[0];
     var solveBtn = $('btnSolve');
     if (solveBtn) solveBtn.classList.toggle('hidden', !(first && first.kind === 'grid10'));
+    var dockSolve = $('dockSolve');
+    if (dockSolve) dockSolve.classList.toggle('hidden', !(first && first.kind === 'grid10'));
     $('sheetMeta').textContent = '문제번호 ' + first.sheetNo + ' · ' + first.title +
       ' · ' + (first.kind === 'grid10' ? '10×10칸 2세트(200문항) · 한 판 2분 목표' : first.problems.length + '문제') +
       (state.pages > 1 ? ' · ' + state.pages + '장' : '');
@@ -903,7 +905,7 @@
     $('controls').classList.toggle('hidden', !show);
     $('sheetArea').style.display = show ? '' : 'none';
     $('pickHint').classList.toggle('hidden', show || state.tab === 'qr');
-    ['dockPrint', 'dockPrintAns'].forEach(function (id) {
+    ['dockPrint', 'dockPrintAns', 'dockSolve'].forEach(function (id) {
       var b = $(id);
       if (!b) return;
       b.disabled = !show;
@@ -995,6 +997,7 @@
     $('dockNew').onclick = newSheet;
     $('btnNew').onclick = newSheet;
     $('btnSolve').onclick = openSolver;
+    $('dockSolve').onclick = openSolver;
     $('dockRecords').onclick = printRecords;
     $('btnRecords').onclick = function () { openRecords(); };
     $('recClose').onclick = closeRecords;

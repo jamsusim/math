@@ -616,6 +616,7 @@ table.sv-review td.blank b:before { content: '·'; color: #b6bac0; margin-right:
 }
 .dock button.primary { background: #2b2d33; color: #fff; border-color: #2b2d33; }
 .dock button.warm { background: var(--accent); color: #fff; border-color: var(--accent); }
+.dock button.solve { background: var(--blue); color: #fff; border-color: var(--blue); }
 
 .hidden { display: none !important; }
 .note { font-size: 12px; color: var(--ink-soft); line-height: 1.6; }

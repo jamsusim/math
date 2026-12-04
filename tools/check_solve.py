@@ -80,7 +80,7 @@ def main():
         meta = page.eval_on_selector("#sheetMeta", "e => e.textContent")
         print("  문제지:", meta)
         btn = page.locator("#btnSolve")
-        print("  바로 풀기 버튼 보임:", btn.is_visible())
+        print("  바로 풀기 버튼 보임:", btn.is_visible(), "/ 하단 바 버튼:", page.locator("#dockSolve").is_visible())
         btn.click()
         page.wait_for_timeout(400)
         shot("%s-02-ready.png" % prefix)
@@ -163,7 +163,7 @@ def main():
         # ---------- 중간 채점은 기록에 남기지 않는지 ----------
         page.locator("#recClose").click()
         page.wait_for_timeout(300)
-        page.locator("#btnSolve").click()
+        page.locator("#dockSolve").click()
         page.wait_for_timeout(300)
         page.locator('[data-act="start"]').click()
         page.wait_for_timeout(300)
