@@ -684,8 +684,9 @@
   def('makeTen', function (rng, cfg) {
     var total = rng.int(11, 18), a = rng.int(5, 9);
     var b = total - a;
-    return mcNum(rng, [total + '을 ' + a + '와 ', BX(), '로 가르면 ', BX(), ' 안에 알맞은 수는 얼마입니까?'],
-      [], b, '', [total - 10, a, total],
+    return mcNum(rng, ['수가 ' + total + '입니다. ' + a + Exam.josa(a, '과', '와') + ' ', BX(),
+        '를 더하면 ' + total + '이 됩니다. ', BX(), ' 안에 알맞은 수는 얼마입니까?'],
+      [], b, '', [total, a, total - 10 > 0 ? total - 10 : total + 1, b + 10],
       total + ' − ' + a + ' = ' + b + '입니다.');
   });
 })();
