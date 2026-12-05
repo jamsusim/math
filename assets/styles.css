@@ -768,6 +768,8 @@ table.sv-review td.blank b:before { content: '·'; color: #b6bac0; margin-right:
 .fg-sym.c2 { fill: #b8d2ee; }
 .fg-seg { fill: #b9d9c2; stroke: #2b2d33; stroke-width: .8; }
 .fg-seg.alt { fill: #e8d3b0; }
+.fg-die { fill: #fdfaf3; stroke: #2b2d33; stroke-width: 1.2; }
+.fg-pip { fill: #2b2d33; }
 
 @media print {
   .exam-intro, .exam-lead, .exam-open { display: none; }

@@ -124,6 +124,17 @@
     return Fig.wrap(222, 128, s, 'fig-angle');
   }
 
+  /* ---------------- 종이 접기 각도 ---------------- */
+  def('foldAngle', function (rng, cfg) {
+    var a = rng.int(20, 70);
+    var rest = 90 - a;
+    return mcNum(rng, ['직사각형 모양 종이의 한 모서리를 그림과 같이 접었더니 접힌 부분의 각이 ' + a +
+      '°가 되었습니다. 접히지 않은 남은 모서리의 각은 몇 도입니까?'],
+      fig(Fig.fold(a)), rest, '도',
+      [a, 180 - a, rest + 10],
+      '모서리의 각은 직각이므로 90 − ' + a + ' = ' + rest + '°입니다.');
+  });
+
   /* ---------------- 도형 뒤집기·돌리기 ---------------- */
   def('turnShape', function (rng, cfg) {
     var shapes = [
@@ -512,6 +523,26 @@
       figs: [], n: r, d: t,
       wrongs: [[b, t], [r, b], [t, r], [r + 1, t]],
       expl: '전체 공은 ' + t + '개이고 빨간 공은 ' + r + '개이므로 가능성은 ' + r + '/' + t + '입니다.'
+    });
+  });
+
+  /* ---------------- 주사위 가능성 ---------------- */
+  def('diceChance', function (rng, cfg) {
+    var face = rng.int(1, 6);
+    var kind = rng.int(0, 1);
+    if (kind === 0) {
+      return Exam.mcFrac(rng, {
+        stem: ['주사위를 한 번 던질 때, 눈이 ' + face + '인 면이 나올 가능성을 분수로 나타내시오.'],
+        figs: fig(Fig.dice(face)), n: 1, d: 6,
+        wrongs: [[face, 6], [1, face], [5, 6], [face, 5]],
+        expl: '주사위의 눈은 모두 6가지이고 그중 ' + face + '는 1가지이므로 가능성은 1/6입니다.'
+      });
+    }
+    return Exam.mcFrac(rng, {
+      stem: ['주사위를 한 번 던질 때, 눈이 짝수인 면이 나올 가능성을 분수로 나타내시오.'],
+      figs: fig(Fig.dice(face)), n: 3, d: 6,
+      wrongs: [[1, 2], [1, 6], [3, 3], [2, 6]],
+      expl: '짝수 눈은 2, 4, 6의 3가지이므로 가능성은 3/6 = 1/2입니다.'
     });
   });
 

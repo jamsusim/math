@@ -14,7 +14,7 @@
   };
   var GRADE_LABEL = { 1: '초1', 2: '초2', 3: '초3', 4: '초4', 5: '초5', 6: '초6' };
 
-  var PLANS = {
+    var PLANS = {
     /* ---------------- 초1 ---------------- */
     1: {
       '3': 'makeTen addSubStory compareBig numberOrder seqRule shapeCount beadPattern numCard shareCandy '
@@ -70,11 +70,11 @@
         + 'turnShape tileMissing barDeep ruleTable angleBasic angleLine polygonAngle turnShape '
         + 'ruleTable ',
       '9': 'bignumPlace tileMissing turnShape angleLine polygonAngle mulCipher barDeep ruleTable '
-        + 'divRemainder fracBasic decCalc angleBasic numCard bignumPlace tileMissing turnShape '
-        + 'angleLine polygonAngle mulCipher barDeep ruleTable fracBasic decCalc angleBasic numCard ',
+        + 'divRemainder fracBasic decCalc angleBasic numCard foldAngle bignumPlace tileMissing '
+        + 'turnShape polygonAngle mulCipher barDeep ruleTable fracBasic decCalc angleBasic numCard ',
       '12': 'fracBasic decCalc triangleProp quadProp barDeep ruleTable turnShape polygonAngle mulCipher '
-        + 'divRemainder bignumPlace fracBasic decCalc triangleProp quadProp barDeep ruleTable turnShape '
-        + 'polygonAngle mulCipher bignumPlace fracBasic decCalc triangleProp quadProp '
+        + 'divRemainder bignumPlace foldAngle fracBasic decCalc triangleProp quadProp barDeep ruleTable '
+        + 'turnShape mulCipher bignumPlace fracBasic decCalc triangleProp quadProp '
     },
     /* ---------------- 초5 ---------------- */
     5: {
@@ -91,8 +91,8 @@
         + 'perimeterArea rangeApprox fracMul decCalc ruleTable congruence divRemainder perimeterArea '
         + 'rangeApprox fracMul ',
       '12': 'fracMul decMul rangeApprox congruence symmetry perimeterArea meanValue chance divRemainder '
-        + 'fracMul decMul rangeApprox congruence symmetry perimeterArea meanValue chance divRemainder '
-        + 'fracMul decMul rangeApprox symmetry meanValue chance symmetry '
+        + 'diceChance fracMul decMul rangeApprox congruence symmetry perimeterArea meanValue chance '
+        + 'divRemainder fracMul decMul rangeApprox symmetry meanValue symmetry '
     },
     /* ---------------- 초6 ---------------- */
     6: {

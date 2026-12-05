@@ -301,6 +301,20 @@ var Fig = (function () {
     return wrap(W, H, out, 'fig-csq');
   }
 
+  /* ---------------- 주사위 ---------------- */
+  var PIPS = { 1: [[12, 12]], 2: [[7, 7], [17, 17]], 3: [[7, 7], [12, 12], [17, 17]],
+    4: [[7, 7], [17, 7], [7, 17], [17, 17]], 5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]],
+    6: [[7, 7], [17, 7], [7, 12], [17, 12], [7, 17], [17, 17]] };
+  function dice(n, size) {
+    var sz = size || 54, pad = 4;
+    var s = '<rect class="fg-die" x="' + pad + '" y="' + pad + '" width="' + sz + '" height="' + sz + '" rx="' + (sz * 0.18) + '"/>';
+    var sc = sz / 24;
+    (PIPS[n] || []).forEach(function (p) {
+      s += '<circle class="fg-pip" cx="' + f(pad + p[0] * sc) + '" cy="' + f(pad + p[1] * sc) + '" r="' + f(sz * 0.09) + '"/>';
+    });
+    return wrap(sz + pad * 2, sz + pad * 2, s, 'fig-dice');
+  }
+
   /* ---------------- 입체 ---------------- */
   function box(w, h, d, o) {
     o = o || {};
@@ -443,7 +457,7 @@ var Fig = (function () {
     clock: clock, bar: bar, pic: pic, count: countFig, tiles: tiles, motifCell: motifCell,
     turnGrid: turnGrid, transformCells: transformCells, polygon: polygon, triangle: triangle,
     angle: angle, straightFan: straightFan, fold: fold, circle: circle, circleInSquare: circleInSquare,
-    box: box, cylinder: cylinder, cone: cone, sphere: sphere,
+    box: box, cylinder: cylinder, cone: cone, sphere: sphere, dice: dice,
     band: band, pie: pie, sym: sym, beads: beads, beadSeq: beadSeq, cubes: cubes,
     wrap: wrap, esc: esc
   };
