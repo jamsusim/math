@@ -169,9 +169,23 @@ var Render = (function () {
       case 'fx': return fxHTML(tok);
       case 'rec': return recHTML(tok);
       case 'sys': return sysHTML(tok);
+      case 'svg': return tok.v || '';
+      case 'pre': return '<pre class="ex-pre">' + esc(tok.v) + '</pre>';
       case 'g': return tokensHTML(tok["in"]);
       default: return '';
     }
+  }
+  /* 문자열과 토큰이 섞인 문단 */
+  function blocksHTML(parts) {
+    if (!parts) return '';
+    if (typeof parts === 'string') return esc(parts);
+    var s = '';
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p === null || p === undefined) continue;
+      s += (typeof p === 'string') ? esc(p) : tokenHTML(p);
+    }
+    return s;
   }
   function answersHTML(list) {
     if (!list || !list.length) return '';
@@ -190,20 +204,84 @@ var Render = (function () {
   function paperHTML(sheet, opts) {
     opts = opts || {};
     var isAns = !!opts.answers;
-    var h = '<section class="paper' + (isAns ? ' paper-ans' : '') + '">';
+    var h = '<section class="paper' + (isAns ? ' paper-ans' : '') + (sheet.kind === 'exam' ? ' paper-exam' : '') + '">';
     h += headHTML(sheet, isAns);
     if (sheet.kind === 'grid10') h += gridSheetHTML(sheet, isAns);
     else if (sheet.kind === 'clock') h += clockSheetHTML(sheet, isAns);
+    else if (sheet.kind === 'exam') h += examSheetHTML(sheet, isAns);
     else h += listHTML(sheet, isAns);
     return h + '</section>';
   }
 
+  /* ---------- 심화·경시 시험지 ---------- */
+  var CIRC = ['①', '②', '③', '④', '⑤'];
+  function examSheetHTML(sheet, isAns) {
+    var h = '<div class="ex-rules">';
+    (sheet.rules || []).forEach(function (r) { h += '<div class="ex-rule">· ' + esc(r) + '</div>'; });
+    h += '<div class="ex-total">총 ' + (sheet.problems.reduce(function (a, p) { return a + (p.points || 0); }, 0)) +
+      '점 · ' + sheet.problems.length + '문항</div></div>';
+    h += '<div class="paper-meta"><span class="pm-no">이름<i></i></span>' +
+      '<span class="pm-date">점수　　　　점　(&nbsp;&nbsp;분&nbsp;&nbsp;초)</span></div>';
+    h += '<div class="ex-probs">';
+    for (var i = 0; i < sheet.problems.length; i++) {
+      var p = sheet.problems[i];
+      h += '<div class="ex-prob' + (p.type === 'mc' ? ' is-mc' : ' is-short') + '">';
+      h += '<div class="ex-top"><span class="ex-no">' + p.n + '</span><span class="ex-pt">' + (p.points || '') + '점</span>';
+      if (isAns) h += '<span class="ex-anskey">답 ' + esc(p.ansText) + '</span>';
+      h += '</div>';
+      h += '<div class="ex-body"><div class="ex-stem">' + blocksHTML(p.stem) + '</div>';
+      if (p.figs && p.figs.length) {
+        h += '<div class="ex-figs">';
+        for (var f2 = 0; f2 < p.figs.length; f2++) h += tokenHTML(p.figs[f2]);
+        h += '</div>';
+      }
+      if (p.type === 'mc' && p.choices) {
+        h += '<div class="ex-choices">';
+        for (var c = 0; c < p.choices.length; c++) {
+          h += '<span class="ex-choice"><b class="ex-circ">' + CIRC[c] + '</b>' +
+            (p.choices[c] && p.choices[c].svg ? p.choices[c].svg : blocksHTML(p.choices[c])) + '</span>';
+        }
+        h += '</div>';
+      } else {
+        h += '<div class="ex-line">답 : <span class="ex-blankline"></span></div>';
+      }
+      h += '</div></div>';
+    }
+    h += '</div>';
+    return h;
+  }
+
+  /* 정답·해설지 (25문항 전체) */
+  function examKeyHTML(sheet) {
+    var h = '<section class="paper paper-exam paper-key">';
+    h += '<header class="paper-head"><div class="ph-left"><div class="ph-logo">정답·해설</div>' +
+      '<div class="ph-txt"><span class="ph-course">' + esc(sheet.title) + '</span>' +
+      '<span class="ph-badge">정답과 풀이</span>' +
+      '<span class="ph-sub">' + sheet.problems.length + '문항 · ' + esc(sheet.minutes || 60) + '분 · ' +
+      sheet.problems.reduce(function (a, p) { return a + (p.points || 0); }, 0) + '점 · ' + esc(sheet.sheetNo) + '</span></div></div></header>';
+    h += '<div class="ex-keylist">';
+    for (var i = 0; i < sheet.problems.length; i++) {
+      var p = sheet.problems[i];
+      h += '<div class="ex-keyitem">';
+      h += '<div class="ex-keyrow"><span class="ex-kno">' + p.n + '번</span>' +
+        '<span class="ex-kpt">' + (p.points || '') + '점</span>' +
+        '<span class="ex-kans">' + esc(p.ansText) + '</span>' +
+        (p.type === 'mc' ? '<span class="ex-ktype">객관식</span>' : '<span class="ex-ktype">단답형</span>') + '</div>';
+      if (p.expl) h += '<div class="ex-kexpl">' + esc(p.expl) + '</div>';
+      h += '</div>';
+    }
+    h += '</div></section>';
+    return h;
+  }
+
   function headHTML(sheet, isAns) {
+    var isExam = sheet.kind === 'exam';
     var h = '<header class="paper-head">';
     h += '<div class="ph-left">';
-    h += '<div class="ph-logo">' + (sheet.kind === 'clock' ? '초등 도형' : '연산 연습장') + '</div>';
+    h += '<div class="ph-logo">' + (isExam ? '심화·경시' : (sheet.kind === 'clock' ? '초등 도형' : '연산 연습장')) + '</div>';
     h += '<div class="ph-txt"><span class="ph-course">' + esc(sheet.title || '') + '</span>';
     if (isAns) h += '<span class="ph-badge">정답지</span>';
+    if (isExam) h += '<span class="ph-badge ph-time">시험시간 ' + esc(sheet.minutes || 60) + '분</span>';
     h += '<span class="ph-sub">' + esc(sheet.subtitle || '') + '</span></div>';
     h += '</div>';
     h += '<div class="ph-qr">';
@@ -338,6 +416,8 @@ var Render = (function () {
 
   return {
     paperHTML: paperHTML,
+    examKeyHTML: examKeyHTML,
+    blocksHTML: blocksHTML,
     answersHTML: answersHTML,
     tokensHTML: tokensHTML,
     tokenHTML: tokenHTML,

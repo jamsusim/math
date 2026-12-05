@@ -1,0 +1,206 @@
+/* exam-sets.js — 초1~초6 × 3·6·9·12월 = 24세트 구성과 등록
+   각 세트는 25문항 · 60분 · 배점 3/4/5/6점. 앞 5문항은 기본(3점), 6~15번 응용(4점),
+   16~20번 심화(5점), 21~25번 고난도(6점) 순서로 난도가 올라간다. */
+(function () {
+  'use strict';
+  if (typeof Exam === 'undefined' || typeof MathGen === 'undefined') return;
+
+  var MONTH_LABEL = { '3': '3월', '6': '6월', '9': '9월', '12': '12월' };
+  var MONTH_NOTE = {
+    '3': '1학기 초반 단원 + 지난 학년 심화 연결',
+    '6': '1학기 전 단원 총정리',
+    '9': '1학기 전체 + 2학기 초반 단원',
+    '12': '1·2학기 전 단원 (2학기 후반 강조)'
+  };
+  var GRADE_LABEL = { 1: '초1', 2: '초2', 3: '초3', 4: '초4', 5: '초5', 6: '초6' };
+
+  var PLANS = {
+    /* ---------------- 초1 ---------------- */
+    1: {
+      '3': 'makeTen addSubStory compareBig numberOrder seqRule shapeCount beadPattern numCard shareCandy '
+        + 'logicOrder makeTen addSubStory compareBig numberOrder seqRule shapeCount beadPattern numCard '
+        + 'shareCandy makeTen addSubStory compareBig numberOrder seqRule shapeCount ',
+      '6': 'makeTen addSubStory compareBig numberOrder seqRule shapeCount beadPattern numCard coinsMoney '
+        + 'reverseOp shareCandy logicOrder makeTen addSubStory compareBig numberOrder seqRule '
+        + 'shapeCount beadPattern numCard coinsMoney reverseOp shareCandy logicOrder addSubStory ',
+      '9': 'numCard compareBig numberOrder makeTen addSubStory reverseOp seqRule shapeCount shareCandy '
+        + 'logicOrder coinsMoney numCard compareBig numberOrder makeTen addSubStory reverseOp seqRule '
+        + 'shapeCount shareCandy coinsMoney numCard compareBig addSubStory reverseOp ',
+      '12': 'clockRead beadPattern numCard compareBig addSubStory reverseOp shareCandy logicOrder '
+        + 'coinsMoney seqRule makeTen clockRead beadPattern numCard compareBig addSubStory reverseOp '
+        + 'shareCandy logicOrder coinsMoney seqRule clockRead beadPattern reverseOp shareCandy '
+    },
+    /* ---------------- 초2 ---------------- */
+    2: {
+      '3': 'placeValue numCard compareBig reverseOp addSubStory seqRule shapeCount logicOrder coinsMoney '
+        + 'placeValue numCard compareBig reverseOp addSubStory seqRule shapeCount coinsMoney placeValue '
+        + 'numCard compareBig reverseOp addSubStory seqRule shapeCount placeValue ',
+      '6': 'placeValue numCard reverseOp mulApply measureConv seqRule shapeCount tableGraph compareBig '
+        + 'coinsMoney addSubStory placeValue numCard reverseOp mulApply measureConv seqRule shapeCount '
+        + 'tableGraph compareBig coinsMoney addSubStory placeValue mulApply measureConv ',
+      '9': 'numRead placeValue numCard mulApply measureConv timeCalc tableGraph seqRule clockRead '
+        + 'shareCandy reverseOp numRead placeValue numCard mulApply measureConv timeCalc tableGraph '
+        + 'seqRule clockRead shareCandy reverseOp numRead mulApply measureConv ',
+      '12': 'timeCalc clockRead mulApply numRead placeValue measureConv tableGraph seqRule beadPattern '
+        + 'timeCalc clockRead mulApply numRead placeValue measureConv tableGraph seqRule beadPattern '
+        + 'timeCalc clockRead mulApply numRead placeValue measureConv beadPattern '
+    },
+    /* ---------------- 초3 ---------------- */
+    3: {
+      '3': 'addSubThree reverseOp numCard compareBig seqRule shapeCount shareCandy logicOrder coinsMoney '
+        + 'addSubStory addSubThree reverseOp numCard compareBig seqRule shapeCount shareCandy '
+        + 'logicOrder coinsMoney addSubStory addSubThree reverseOp numCard seqRule shapeCount ',
+      '6': 'addSubThree shapeCount divRemainder mulApply measureConv timeCalc fracBasic decCalc '
+        + 'reverseOp numCard coinsMoney tableGraph addSubThree shapeCount divRemainder mulApply '
+        + 'measureConv timeCalc fracBasic decCalc reverseOp numCard coinsMoney measureConv fracBasic ',
+      '9': 'mulApply divRemainder addSubThree measureConv timeCalc fracBasic decCalc numCard seqRule '
+        + 'circleProp shareCandy coinsMoney mulApply divRemainder addSubThree measureConv timeCalc '
+        + 'fracBasic decCalc numCard seqRule circleProp coinsMoney mulApply divRemainder ',
+      '12': 'circleProp fracBasic decCalc measureConv picGraph mulApply divRemainder timeCalc tableGraph '
+        + 'coinsMoney addSubThree circleProp fracBasic decCalc measureConv picGraph mulApply '
+        + 'divRemainder timeCalc coinsMoney addSubThree circleProp fracBasic decCalc measureConv '
+    },
+    /* ---------------- 초4 ---------------- */
+    4: {
+      '3': 'bignumPlace numCard mulCipher mulApply divRemainder angleBasic angleLine ruleTable seqRule '
+        + 'addSubStory bignumPlace numCard mulCipher mulApply divRemainder angleBasic angleLine '
+        + 'ruleTable seqRule addSubStory bignumPlace divRemainder angleBasic ruleTable seqRule ',
+      '6': 'bignumPlace angleBasic angleLine polygonAngle mulApply divRemainder turnShape tileMissing '
+        + 'barDeep ruleTable bignumPlace angleBasic angleLine polygonAngle mulApply divRemainder '
+        + 'turnShape tileMissing barDeep ruleTable angleBasic angleLine polygonAngle turnShape '
+        + 'ruleTable ',
+      '9': 'bignumPlace tileMissing turnShape angleLine polygonAngle mulCipher barDeep ruleTable '
+        + 'divRemainder fracBasic decCalc angleBasic numCard bignumPlace tileMissing turnShape '
+        + 'angleLine polygonAngle mulCipher barDeep ruleTable fracBasic decCalc angleBasic numCard ',
+      '12': 'fracBasic decCalc triangleProp quadProp barDeep ruleTable turnShape polygonAngle mulCipher '
+        + 'divRemainder bignumPlace fracBasic decCalc triangleProp quadProp barDeep ruleTable turnShape '
+        + 'polygonAngle mulCipher bignumPlace fracBasic decCalc triangleProp quadProp '
+    },
+    /* ---------------- 초5 ---------------- */
+    5: {
+      '3': 'mixedCalc divisorMultiple gcdLcm ruleTable fracBasic divRemainder mulApply perimeterArea '
+        + 'numCard mixedCalc divisorMultiple gcdLcm ruleTable fracBasic divRemainder mulApply '
+        + 'perimeterArea numCard mixedCalc divisorMultiple gcdLcm ruleTable fracBasic mixedCalc '
+        + 'divisorMultiple ',
+      '6': 'mixedCalc divisorMultiple gcdLcm ruleTable fracDiffDenom fracBasic perimeterArea '
+        + 'divRemainder mulApply barDeep circleProp mixedCalc divisorMultiple gcdLcm ruleTable '
+        + 'fracDiffDenom fracBasic perimeterArea divRemainder mulApply barDeep circleProp mixedCalc '
+        + 'fracDiffDenom perimeterArea ',
+      '9': 'mixedCalc divisorMultiple gcdLcm fracDiffDenom perimeterArea rangeApprox fracMul decCalc '
+        + 'ruleTable congruence divRemainder mixedCalc divisorMultiple gcdLcm fracDiffDenom '
+        + 'perimeterArea rangeApprox fracMul decCalc ruleTable congruence divRemainder perimeterArea '
+        + 'rangeApprox fracMul ',
+      '12': 'fracMul decMul rangeApprox congruence symmetry perimeterArea meanValue chance divRemainder '
+        + 'fracMul decMul rangeApprox congruence symmetry perimeterArea meanValue chance divRemainder '
+        + 'fracMul decMul rangeApprox symmetry meanValue chance symmetry '
+    },
+    /* ---------------- 초6 ---------------- */
+    6: {
+      '3': 'fracDiv decDiv ratioPercent prismPyramid rectSolid mixedCalc fracMul decMul caseCount '
+        + 'fracDiv decDiv ratioPercent prismPyramid rectSolid mixedCalc fracMul decMul fracDiv decDiv '
+        + 'ratioPercent prismPyramid rectSolid mixedCalc fracDiv decDiv ',
+      '6': 'fracDiv decDiv ratioPercent bandPie rectSolid prismPyramid cubeStack mixedCalc caseCount '
+        + 'meanValue fracDiv decDiv ratioPercent bandPie rectSolid prismPyramid cubeStack mixedCalc '
+        + 'caseCount fracDiv decDiv ratioPercent bandPie rectSolid prismPyramid ',
+      '9': 'fracDiv decDiv ratioPercent proportion fracMul decMul circleArea prismPyramid bandPie '
+        + 'rectSolid cylinderSolid caseCount fracDiv decDiv ratioPercent proportion fracMul decMul '
+        + 'circleArea prismPyramid bandPie rectSolid cylinderSolid proportion circleArea ',
+      '12': 'fracDiv decDiv proportion circleArea cylinderSolid bandPie caseCount cubeStack ratioPercent '
+        + 'meanValue chance fracDiv decDiv proportion circleArea cylinderSolid bandPie caseCount '
+        + 'cubeStack ratioPercent meanValue proportion circleArea cylinderSolid caseCount '
+    }
+  };
+
+  function tierAt(i) {
+    if (i < 5) return 'b';
+    if (i < 15) return 'm';
+    return 'h';
+  }
+
+  /* 단답형으로 낼 자리 (객관식·단답형을 섞는다) */
+  var SHORT_SLOTS = [[2, 5, 9, 12, 16, 20, 23], [3, 6, 10, 13, 17, 21, 24],
+    [1, 4, 8, 11, 15, 19, 22], [2, 6, 9, 13, 16, 20, 24]];
+  var MONTH_ORDER = ['3', '6', '9', '12'];
+
+  function toShort(p, T, textOf) {
+    if (p.type !== 'mc' || !p.choices) return p;
+    var val = p.choices[p.ans];
+    if (val && val.svg) return p;               // 그림 답은 객관식으로 둔다
+    var txt = textOf(val);
+    if (!txt || txt.length > 16) return p;      // 긴 문장 답은 객관식으로 둔다
+    p.type = 'short';
+    p.answer = Array.isArray(val) ? val : [T(txt)];
+    p.ansText = txt;
+    p.choices = null;
+    p.ans = null;
+    return p;
+  }
+
+  function build(grade, month, rng) {
+    var keys = PLANS[grade][month].trim().split(/\s+/);
+    if (keys.length !== 25) throw new Error('초' + grade + ' ' + month + '월 문항 수가 ' + keys.length + '입니다');
+    var slots = SHORT_SLOTS[MONTH_ORDER.indexOf(String(month)) % 4];
+    var out = [], seen = {};
+    keys.forEach(function (key, i) {
+      var fn = Exam.GEN[key];
+      if (!fn) throw new Error('문제 생성기 없음: ' + key);
+      var p = null, k = '', tries = 0;
+      while (tries < 12) {
+        p = fn(rng, { grade: grade, month: month, tier: tierAt(i) });
+        k = JSON.stringify(p.stem) + '|' + JSON.stringify(p.figs);
+        if (!seen[k]) break;
+        tries++;
+      }
+      seen[k] = 1;
+      p.n = i + 1;
+      p.points = Exam.pointsAt(i);
+      p.genKey = key;
+      if (slots.indexOf(i) >= 0) toShort(p, Exam.T, Exam.text);
+      out.push(p);
+    });
+    return out;
+  }
+
+  function rules(grade, month) {
+    return [
+      '문제는 25문항이고 시험 시간은 60분입니다.',
+      '객관식은 ①~⑤ 중에서 하나를 골라 답란에 쓰고, 단답형은 답만 쓰시오.',
+      '계산은 문제지의 빈 곳을 이용하고, 답에는 알맞은 단위를 쓰시오.'
+    ];
+  }
+
+  Object.keys(PLANS).forEach(function (g) {
+    var grade = Number(g);
+    Object.keys(PLANS[g]).forEach(function (m) {
+      var label = GRADE_LABEL[grade] + ' · ' + MONTH_LABEL[m];
+      var title = label + ' 심화·경시 테스트';
+      MathGen.register({
+        id: 'exam-' + grade + '-' + m,
+        tab: 'exam', grade: String(grade), month: m,
+        label: title,
+        subtitle: MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점',
+        title: title,
+        gradeLabel: GRADE_LABEL[grade],
+        monthLabel: MONTH_LABEL[m],
+        minutes: 60,
+        rules: rules(grade, m),
+        kind: 'exam',
+        fixedCount: 25,
+        layout: 'cols1',
+        make: (function (gg, mm) {
+          return function (rng, n) { return build(gg, mm, rng); };
+        })(grade, m)
+      });
+    });
+  });
+
+  /* 화면에서 학년·월을 빠르게 찾기 위한 목록 */
+  MathGen.examSets = [];
+  for (var gi = 1; gi <= 6; gi++) {
+    for (var mi = 0; mi < 4; mi++) {
+      var mm = ['3', '6', '9', '12'][mi];
+      MathGen.examSets.push({ id: 'exam-' + gi + '-' + mm, grade: String(gi), month: mm,
+        title: GRADE_LABEL[gi] + ' · ' + MONTH_LABEL[mm] + ' 심화·경시 테스트' });
+    }
+  }
+})();

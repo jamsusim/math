@@ -19,6 +19,8 @@
     gradeGrade: '3-1',
     gradeSelected: '3',
     areaName: '10×10칸',
+    examGrade: '4',
+    examMonth: '9',
     sheets: []
   };
 
@@ -266,14 +268,48 @@
     renderList($('geoList'), menuOf('geo'));
   }
 
+  /* ---------------- 심화·경시 (학년 × 3·6·9·12월) ---------------- */
+  var EXAM_MONTHS = [
+    { value: '3', label: '3월', note: '1학기 초반 단원' },
+    { value: '6', label: '6월', note: '1학기 총정리' },
+    { value: '9', label: '9월', note: '1학기 + 2학기 초반' },
+    { value: '12', label: '12월', note: '1·2학기 총정리' }
+  ];
+  function examTypeId() { return 'exam-' + state.examGrade + '-' + state.examMonth; }
+
+  function renderExam() {
+    chips($('examGradeChips'), [
+      { value: '1', label: '초1' }, { value: '2', label: '초2' }, { value: '3', label: '초3' },
+      { value: '4', label: '초4' }, { value: '5', label: '초5' }, { value: '6', label: '초6' }
+    ], state.examGrade, function (v) {
+      state.examGrade = v;
+      renderExam();
+      selectType(examTypeId(), { keepScroll: true });
+    });
+    chips($('examMonthChips'), EXAM_MONTHS, state.examMonth, function (v) {
+      state.examMonth = v;
+      renderExam();
+      selectType(examTypeId(), { keepScroll: true });
+    });
+    var def = MathGen.byId[examTypeId()];
+    var note = examTypeId();
+    var lead = $('examLead');
+    if (lead && def) {
+      lead.innerHTML = '<b>' + Render.esc(def.title) + '</b><br>' + Render.esc(def.subtitle) +
+        '<div class="exam-open"><button type="button" id="examOpen">이 시험지 펴기 (25문항 · 60분)</button></div>';
+      $('examOpen').onclick = function () { selectType(examTypeId()); };
+    }
+  }
+
   function renderPanels() {
-    renderDiag(); renderGrade(); renderArea(); renderGeo();
+    renderDiag(); renderGrade(); renderArea(); renderGeo(); renderExam();
   }
 
   /* ---------------- 문제지 만들기 ---------------- */
-  function selectType(id) {
+  function selectType(id, opts) {
     var m = MathGen.byId[id];
     if (!m) return;
+    opts = opts || {};
     state.typeId = id;
     state.count = m.fixedCount || m.defaultCount || 10;
     if (m.kind === 'grid10') state.count = 2;
@@ -285,10 +321,11 @@
     renderPanels();
     buildSheets();
     updateSheetVisibility();
-    $('sheetArea').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!opts.keepScroll) $('sheetArea').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function countOptions(m) {
+    if (m.kind === 'exam') return [{ v: m.fixedCount || 25, label: (m.fixedCount || 25) + '문항 (60분)' }];
     if (m.fixedCount) return [{ v: m.fixedCount, label: m.fixedCount + '문제 (고정)' }];
     if (m.kind === 'grid10') return [{ v: 2, label: '10×10칸 2세트' }];
     if (m.kind === 'clock') return [{ v: 12, label: '시계 12문제' }];
@@ -330,7 +367,9 @@
     var dockSolve = $('dockSolve');
     if (dockSolve) dockSolve.classList.toggle('hidden', !(first && first.kind === 'grid10'));
     $('sheetMeta').textContent = '문제번호 ' + first.sheetNo + ' · ' + first.title +
-      ' · ' + (first.kind === 'grid10' ? '10×10칸 2세트(200문항) · 한 판 2분 목표' : first.problems.length + '문제') +
+      ' · ' + (first.kind === 'grid10' ? '10×10칸 2세트(200문항) · 한 판 2분 목표'
+        : first.kind === 'exam' ? first.problems.length + '문항 · 60분 · 배점 3~6점'
+        : first.problems.length + '문제') +
       (state.pages > 1 ? ' · ' + state.pages + '장' : '');
     saveSettings();
   }
@@ -367,7 +406,9 @@
     if (!state.sheets.length) return;
     var html = state.sheets.map(function (s) { return Render.paperHTML(s); }).join('');
     if (withAnswers) {
-      html += state.sheets.map(function (s) { return Render.paperHTML(s, { answers: true }); }).join('');
+      html += state.sheets.map(function (s) {
+        return s.kind === 'exam' ? Render.examKeyHTML(s) : Render.paperHTML(s, { answers: true });
+      }).join('');
     }
     $('printRoot').innerHTML = html;
     window.print();
@@ -408,10 +449,11 @@
       toast('문제를 되살릴 수 없어요: ' + e.message);
       return;
     }
-    $('ovTitle').textContent = sheet.title + ' · 정답';
-    $('ovBody').innerHTML = Render.paperHTML(sheet, { answers: true });
+    var isExam = sheet.kind === 'exam';
+    $('ovTitle').textContent = isExam ? '정답과 풀이' : (sheet.title + ' · 정답');
+    $('ovBody').innerHTML = isExam ? Render.examKeyHTML(sheet) : Render.paperHTML(sheet, { answers: true });
     var gradeBtn = $('ovGrade');
-    if (sheet.kind === 'list' || sheet.kind === 'grid10' || sheet.kind === 'diag') {
+    if (sheet.kind === 'list' || sheet.kind === 'grid10' || sheet.kind === 'diag' || isExam) {
       gradeBtn.classList.remove('hidden');
       gradeBtn.onclick = function () { openGradeForm(sheet); };
     } else {
@@ -826,7 +868,7 @@
     var m = MathGen.byId[menuId];
     if (!m) { toast('그 유형을 찾을 수 없어요'); return; }
     closeRecords();
-    if (m.tab === 'grade') {
+    if (state.tab === 'grade') {
       state.gradeGrade = m.grade;
       state.gradeSelected = String(m.grade || '').split('-')[0] || state.gradeSelected;
       state.gradeUnit = m.unit;
@@ -834,6 +876,9 @@
       state.areaName = m.area;
     } else if (m.tab === 'diag') {
       state.diagGrade = m.grade;
+    } else if (m.tab === 'exam') {
+      state.examGrade = m.grade;
+      state.examMonth = m.month;
     }
     setTab(m.tab);
     selectType(m.id);
@@ -869,7 +914,8 @@
       tab: state.tab, typeId: state.typeId, count: state.count, pages: state.pages,
       base: state.base, diagGrade: state.diagGrade, gradeGrade: state.gradeGrade,
       gradeSelected: state.gradeSelected, gradeUnit: state.gradeUnit,
-      areaName: state.areaName, custom: state.custom, customMode: state.customMode
+      areaName: state.areaName, custom: state.custom, customMode: state.customMode,
+      examGrade: state.examGrade, examMonth: state.examMonth
     });
   }
   function restoreSettings() {
@@ -885,6 +931,8 @@
     state.gradeSelected = s.gradeSelected || '3';
     state.gradeUnit = s.gradeUnit || null;
     state.areaName = s.areaName || '10×10칸';
+    state.examGrade = s.examGrade || '4';
+    state.examMonth = s.examMonth || '9';
     state.custom = s.custom || 20;
     state.customMode = !!s.customMode;
   }
@@ -897,6 +945,7 @@
     if (state.tab === 'area' && def.area && def.area !== state.areaName) return false;
     if (state.tab === 'grade' && (def.grade !== state.gradeGrade || def.unit !== state.gradeUnit)) return false;
     if (state.tab === 'diag' && def.grade !== state.diagGrade) return false;
+    if (state.tab === 'exam' && (def.grade !== state.examGrade || def.month !== state.examMonth)) return false;
     return true;
   }
 
@@ -923,18 +972,24 @@
     });
     updateSheetVisibility();
     saveSettings();
+    if (tab === 'exam') {
+      var def = MathGen.byId[state.typeId];
+      if (!def || def.tab !== 'exam' || def.grade !== state.examGrade || def.month !== state.examMonth) {
+        selectType(examTypeId(), { keepScroll: true });
+      }
+    }
   }
 
   /* ---------------- QR 정답확인 ---------------- */
   function fillQrTypes() {
-    var groups = { diag: '진단테스트', grade: '학년별 연산', area: '영역별 연산', geo: '초등도형' };
+    var groups = { diag: '진단테스트', grade: '학년별 연산', area: '영역별 연산', geo: '초등도형', exam: '심화·경시 (3·6·9·12월)' };
     var html = '';
     Object.keys(groups).forEach(function (tab) {
       html += '<optgroup label="' + groups[tab] + '">';
       menuOf(tab).forEach(function (m) {
         var gen = MathGen.byId[m.genId || m.id];
         html += '<option value="' + (m.genId || m.id) + '">' +
-          Render.esc((m.grade ? '[' + m.grade + '] ' : '') + m.label) + '</option>';
+          Render.esc((m.grade ? '[' + (m.tab === 'exam' ? gradeLabel(m.grade) : m.grade) + '] ' : '') + m.label) + '</option>';
       });
       html += '</optgroup>';
     });
@@ -1036,8 +1091,7 @@
     $('qrType').addEventListener('change', function () {
       var def = MathGen.byId[this.value];
       if (!def) return;
-      var n = def.fixedCount || (def.kind === 'grid10' ? 2 : (def.kind === 'clock' ? 12 : (def.defaultCount || 10)));
-      var opts = Array.prototype.map.call($('qrCount').options, function (o) { return o.value; });
+      var n = def.fixedCount || (def.kind === 'grid10' ? 2 : (def.kind === 'clock' ? 12 : (def.defaultCount || 10)));      var opts = Array.prototype.map.call($('qrCount').options, function (o) { return o.value; });
       if (opts.indexOf(String(n)) >= 0) $('qrCount').value = String(n);
       else {
         var opt = document.createElement('option');

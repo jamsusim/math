@@ -4507,6 +4507,10 @@ var MathGen = (function () {
       subtitle: picked.subtitle || picked.label,
       sections: def.sections || null,
       layout: def.layout || (def.kind === 'diag' ? 'cols1' : null),
+      minutes: def.minutes || null,
+      gradeLabel: def.gradeLabel || null,
+      monthLabel: def.monthLabel || null,
+      rules: def.rules || null,
       problems: problems
     };
   }
@@ -4516,6 +4520,7 @@ var MathGen = (function () {
     menuFor: menuFor,
     byId: BY_ID,
     generate: generate,
+    register: function (o) { MENU.push(o); BY_ID[o.id] = o; return o; },
     rng: function (seed) { return new RNG(hash32(seed)); },
     helpers: { angleOf: angleOf, angleClass: angleClass, carriesOf: carriesOf, borrowsOf: borrowsOf }
   };

@@ -34,13 +34,11 @@ def check(cond, msg):
 
 def load_ctx():
     ctx = quickjs.Context()
-    for name in ("qr.js", "generators.js", "renderer.js", "records.js", "solve.js"):
+    for name in ("qr.js", "generators.js", "renderer.js", "figures.js", "exam-core.js",
+                 "exam-low.js", "exam-high.js", "exam-sets.js", "records.js", "solve.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
-        src = src.replace("if (typeof module !== 'undefined') module.exports = QR;", "")
-        src = src.replace("if (typeof module !== 'undefined') module.exports = MathGen;", "")
-        src = src.replace("if (typeof module !== 'undefined') module.exports = Render;", "")
-        src = src.replace("if (typeof module !== 'undefined') module.exports = Records;", "")
-        src = src.replace("if (typeof module !== 'undefined') module.exports = Solve;", "")
+        for mod in ("QR", "MathGen", "Render", "Records", "Solve", "Fig", "Exam"):
+            src = src.replace("if (typeof module !== 'undefined') module.exports = %s;" % mod, "")
         ctx.eval(src)
     return ctx
 
@@ -667,6 +665,205 @@ def test_qr(ctx):
         check(decode_qr(m) == u, "QR 디코딩 실패(변형): %r" % u)
 
 
+# ---------------------------------------------------------------- 심화·경시 (초1~초6 × 3·6·9·12월)
+
+def _frac_from_text(txt):
+    txt = (txt or "").strip().split(" ")[0] if " " not in (txt or "").strip() else (txt or "").strip()
+    try:
+        if " " in txt:
+            w, fr = txt.split(" ", 1)
+            n, d = fr.split("/")
+            return Fraction(int(w) * int(d) + int(n), int(d))
+        if "/" in txt:
+            n, d = txt.split("/")
+            return Fraction(int(n), int(d))
+        return Fraction(int(txt))
+    except Exception:
+        return None
+
+
+def _ex_tok_text(t):
+    if isinstance(t, str):
+        return t
+    if not t:
+        return ""
+    k = t.get("k")
+    if k == "t":
+        return t.get("v", "")
+    if k == "f":
+        return "%s/%s" % (t.get("n"), t.get("d"))
+    if k == "mx":
+        return "%s %s/%s" % (t.get("w"), t.get("n"), t.get("d"))
+    if k == "b":
+        return "_"
+    if k == "svg" or t.get("svg"):
+        return "(그림)"
+    return ""
+
+
+def _ex_parts_text(parts):
+    if parts is None:
+        return ""
+    if isinstance(parts, str):
+        return parts
+    if not isinstance(parts, list):
+        return "(그림)" if isinstance(parts, dict) and parts.get("svg") else str(parts)
+    return "".join(_ex_tok_text(x) for x in parts)
+
+
+def _ex_frac_str(fr):
+    n, d = fr.numerator, fr.denominator
+    if d == 1:
+        return str(n)
+    if n > d:
+        return "%d %d/%d" % (n // d, n % d, d)
+    return "%d/%d" % (n, d)
+
+
+def _ex_answer_value(p):
+    txt = p.get("ansText", "")
+    if txt[:1] in "①②③④⑤":
+        parts = txt.split(" ", 1)
+        return parts[1] if len(parts) > 1 else txt[1:]
+    return txt
+
+
+def validate_exam(ctx, tid, sheet, data):
+    probs = data["problems"]
+    check(len(probs) == 25, "%s: 25문항이 아님 (%s, %d)" % (tid, sheet, len(probs)))
+    pts = [p.get("points") for p in probs]
+    check(pts[:5] == [3] * 5, "%s: 앞 5문항이 3점이 아님" % tid)
+    check(pts[5:15] == [4] * 10, "%s: 6~15번이 4점이 아님" % tid)
+    check(pts[15:20] == [5] * 5, "%s: 16~20번이 5점이 아님" % tid)
+    check(pts[20:] == [6] * 5, "%s: 21~25번이 6점이 아님" % tid)
+    check(sum(pts) == 110, "%s: 배점 합이 110이 아님 (%d)" % (tid, sum(pts)))
+    check([p["n"] for p in probs] == list(range(1, 26)), "%s: 문항 번호가 1~25가 아님" % tid)
+
+    kind_mc = sum(1 for p in probs if p["type"] == "mc")
+    check(5 <= kind_mc <= 22, "%s: 객관식/단답형 비율이 이상함 (객 %d)" % (tid, kind_mc))
+
+    keys = []
+    for p in probs:
+        stem = _ex_parts_text(p.get("stem"))
+        check(stem.strip() != "", "%s %d번: 문제 문장이 없음" % (tid, p["n"]))
+        for bad in ("[object", "undefined", "NaN"):
+            check(bad not in stem, "%s %d번: 문제에 %s (%s)" % (tid, p["n"], bad, stem))
+        check(p.get("expl"), "%s %d번: 풀이가 없음" % (tid, p["n"]))
+        for bad in ("[object", "undefined", "NaN"):
+            check(bad not in p["expl"], "%s %d번: 풀이에 %s" % (tid, p["n"], bad))
+        check(p.get("ansText"), "%s %d번: 정답 표시가 없음" % (tid, p["n"]))
+
+        # 그림(SVG) 검사
+        for f in (p.get("figs") or []):
+            svg = f.get("v", "")
+            check(svg.startswith("<svg") and svg.count("<svg") == 1 and svg.rstrip().endswith("</svg>"),
+                  "%s %d번: 그림 SVG 가 깨짐" % (tid, p["n"]))
+            check("viewBox" in svg, "%s %d번: 그림에 viewBox 가 없음" % (tid, p["n"]))
+
+        if p["type"] == "mc":
+            ch = p.get("choices") or []
+            check(len(ch) == 5, "%s %d번: 보기가 5개가 아님 (%d)" % (tid, p["n"], len(ch)))
+            texts = [json.dumps(c, ensure_ascii=False, sort_keys=True) if isinstance(c, dict) else _ex_parts_text(c)
+                     for c in ch]
+            check(len(set(texts)) == 5, "%s %d번: 보기가 겹침 %s" % (tid, p["n"], texts))
+            check(isinstance(p.get("ans"), int) and 0 <= p["ans"] < 5,
+                  "%s %d번: 정답 번호가 이상함" % (tid, p["n"]))
+            right = _ex_parts_text(ch[p["ans"]]) if not isinstance(ch[p["ans"]], dict) else "(그림)"
+            check(_ex_answer_value(p) == right, "%s %d번: 정답 표시와 고른 보기가 다름 (%r/%r)"
+                  % (tid, p["n"], _ex_answer_value(p), right))
+        else:
+            check(p.get("answer"), "%s %d번: 단답형 정답이 없음" % (tid, p["n"]))
+            check(_ex_answer_value(p).strip() != "", "%s %d번: 단답형 정답 글자가 없음" % (tid, p["n"]))
+
+        keys.append(stem + "|" + json.dumps(p.get("figs"), ensure_ascii=False))
+        meta = p.get("meta") or {}
+
+        # 분수 계산 검산
+        if meta.get("op") in ("fracAdd", "fracSub", "natFrac") and meta.get("a"):
+            a = Fraction(meta["a"][0], meta["a"][1])
+            b = Fraction(meta["b"][0], meta["b"][1])
+            want = a + b if meta["op"] == "fracAdd" else a - b
+            got = _frac_from_text(_ex_answer_value(p))
+            check(got is not None and got == want,
+                  "%s %d번: 분수 계산이 틀림 (기대 %s, 표시 %s)" % (tid, p["n"], _ex_frac_str(want), _ex_answer_value(p)))
+
+        # 소수 계산 검산
+        if meta.get("op") in ("decAdd", "decSub") and meta.get("a") is not None:
+            a = Fraction(str(meta["a"]))
+            b = Fraction(str(meta["b"]))
+            want = a + b if meta["op"] == "decAdd" else a - b
+            got = Fraction(_ex_answer_value(p).split(" ")[0])
+            check(got == want, "%s %d번: 소수 계산이 틀림 (기대 %s, 표시 %s)" % (tid, p["n"], want, got))
+
+        # 숫자 답 검산 (meta.num)
+        if isinstance(meta.get("num"), (int, float)):
+            val = meta["num"]
+            shown = _ex_answer_value(p).split(" ")[0]
+            ok = False
+            try:
+                ok = Fraction(shown) == Fraction(str(val))
+            except Exception:
+                ok = str(val) in shown
+            check(ok, "%s %d번: 숫자 정답이 meta 와 다름 (%s vs %s)" % (tid, p["n"], shown, val))
+
+    check(len(set(keys)) >= 20, "%s: 같은 문제가 너무 많음 (%d/25)" % (tid, len(set(keys))))
+
+    # 화면 그리기
+    html = ctx.eval("Render.paperHTML(MathGen.generate(%s,%s,25))" % (json.dumps(tid), json.dumps(sheet)))
+    check(html.count('class="ex-prob ') == 25, "%s: 문제지에 25문항이 그려지지 않음 (%d)" % (tid, html.count('class="ex-prob ')))
+    check("시험시간 60분" in html, "%s: 시험시간 표시가 없음" % tid)
+    check(html.count("<svg") >= 1, "%s: QR/그림이 없음" % tid)
+    check("초" in html and "심화·경시" in html, "%s: 학년·제목 표시가 없음" % tid)
+    for bad in ("[object", "undefined", "NaN"):
+        check(bad not in html, "%s: 문제지에 %s" % (tid, bad))
+    key = ctx.eval("Render.examKeyHTML(MathGen.generate(%s,%s,25))" % (json.dumps(tid), json.dumps(sheet)))
+    check(key.count('class="ex-keyitem"') == 25, "%s: 정답·해설지가 25문항이 아님" % tid)
+    check("풀이" in key or "ex-kexpl" in key, "%s: 해설이 그려지지 않음" % tid)
+    for bad in ("[object", "undefined", "NaN"):
+        check(bad not in key, "%s: 정답지에 %s" % (tid, bad))
+
+
+def test_exam_sets(ctx):
+    ids = [i for i in menu_ids(ctx) if i.startswith("exam-")]
+    check(len(ids) == 24, "심화·경시 세트가 24개가 아님 (%d)" % len(ids))
+    sets = json.loads(ctx.eval("JSON.stringify(MathGen.examSets)"))
+    check(len(sets) == 24, "examSets 목록이 24개가 아님")
+    for g in range(1, 7):
+        for m in ("3", "6", "9", "12"):
+            tid = "exam-%d-%s" % (g, m)
+            check(tid in ids, "%s 세트가 없음" % tid)
+            meta = json.loads(ctx.eval(
+                "JSON.stringify((function(){var m=MathGen.byId[%s];return {fixed:m.fixedCount||0,kind:m.kind||'',"
+                "minutes:m.minutes||0,grade:m.grade,month:m.month,title:m.title};})())" % json.dumps(tid)))
+            check(meta["fixed"] == 25, "%s: 문항 수가 25로 고정되지 않음" % tid)
+            check(meta["kind"] == "exam", "%s: kind 가 exam 이 아님" % tid)
+            check(meta["minutes"] == 60, "%s: 시험시간이 60분이 아님" % tid)
+            check(meta["grade"] == str(g) and meta["month"] == m, "%s: 학년/월이 다름" % tid)
+            check(("초%d" % g) in meta["title"] and ("%s월" % m) in meta["title"], "%s: 제목에 학년/월이 없음" % tid)
+
+    rng = random.Random(20261205)
+    seeds = ["261205-%05d" % rng.randrange(100000) for _ in range(8)]
+    for tid in ids:
+        for sid in seeds:
+            data = gen(ctx, tid, sid, 25)
+            validate_exam(ctx, tid, sid, data)
+
+    # 같은 문제번호 → 같은 시험지, 다른 번호 → 다른 시험지
+    a = ctx.eval("JSON.stringify(MathGen.generate('exam-4-9','261205-33333',25))")
+    b = ctx.eval("JSON.stringify(MathGen.generate('exam-4-9','261205-33333',25))")
+    check(a == b, "exam-4-9: 같은 문제번호에서 다른 시험지가 나옴")
+    c = ctx.eval("JSON.stringify(MathGen.generate('exam-4-9','261205-44444',25))")
+    check(a != c, "exam-4-9: 문제번호가 다른데 같은 시험지가 나옴")
+
+    # QR 로 되살린 시험지가 같아야 한다
+    sheet = json.loads(a)
+    url = ctx.eval("Render.answerURL(%s)" % a)
+    check("type=exam-4-9" in url and "count=25" in url, "QR 주소에 유형/문항 수가 없음: %r" % url)
+    again = json.loads(ctx.eval("JSON.stringify(MathGen.generate('exam-4-9',%s,25))" % json.dumps(sheet["sheetNo"])))
+    check(json.dumps(sheet["problems"], ensure_ascii=False) == json.dumps(again["problems"], ensure_ascii=False),
+          "QR 로 되살린 시험지가 다름")
+
+
 # ---------------------------------------------------------------- 재현성
 def test_determinism(ctx, ids, sheets):
     for tid in ids:
@@ -1060,13 +1257,23 @@ def test_wiring():
     check("assets/records.js" in html, "index.html 에 records.js 가 없음")
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
-    check("math-practice-v6" in sw, "sw.js 캐시 버전이 v6 가 아님")
+    check("math-practice-v7" in sw, "sw.js 캐시 버전이 v7 이 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
     for key in ("mathPractice.records.v2", "openRecords", "weakUnits", "svgChart", "recTypeSel"):
         check(key in app, "app.js 에 %s 가 없음" % key)
     check("newSheet" in app and "buildSheets" in app, "기존 기능이 사라짐")
+
+    # ---------- 심화·경시 탭 연결 ----------
+    for name in ("assets/figures.js", "assets/exam-core.js", "assets/exam-low.js",
+                 "assets/exam-high.js", "assets/exam-sets.js"):
+        check(name in html, "index.html 에 %s 가 없음" % name)
+        check(("'./%s'" % name) in sw, "sw.js 캐시 목록에 %s 가 없음" % name)
+        check(html.find(name) < html.find("assets/app.js"), "%s 가 app.js 보다 뒤에 있음" % name)
+    check('data-tab="exam"' in html and 'id="panel-exam"' in html, "심화·경시 탭이 없음")
+    check('id="examGradeChips"' in html and 'id="examMonthChips"' in html, "학년·월 선택 요소가 없음")
+    check("renderExam" in app and "examTypeId" in app, "app.js 에 심화·경시 연결이 없음")
 
     # ---------- 10×10 바로 풀기 화면 연결 ----------
     check("assets/solve.js" in html, "index.html 에 solve.js 가 없음")
@@ -1625,6 +1832,8 @@ def main():
     seeds = ["261202-%05d" % rng.randrange(100000) for _ in range(30)]
 
     for tid in ids:
+        if tid.startswith("exam-"):
+            continue
         meta = json.loads(ctx.eval("JSON.stringify((function(){var m=MathGen.byId[%s];return {fixed:m.fixedCount||0, def:m.defaultCount||0, kind:m.kind||'', gen:m.genId||''};})())" % json.dumps(tid)))
         count = meta["fixed"] or meta["def"] or 10
         for sheet in seeds:
@@ -1633,6 +1842,7 @@ def main():
         if verbose:
             print("  ok", tid, count)
 
+    test_exam_sets(ctx)
     test_determinism(ctx, ids, seeds)
     test_qr(ctx)
     test_render(ctx)

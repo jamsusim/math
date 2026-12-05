@@ -34,6 +34,7 @@
     <button type="button" class="tab" data-tab="grade">학년별 연산</button>
     <button type="button" class="tab" data-tab="area">영역별 연산</button>
     <button type="button" class="tab" data-tab="geo">초등도형</button>
+    <button type="button" class="tab" data-tab="exam">심화·경시</button>
     <button type="button" class="tab" data-tab="qr">QR 정답확인</button>
   </nav>
 </header>
@@ -60,6 +61,13 @@
     <div class="typelist" id="geoList"></div>
   </section>
 
+  <section class="panel" id="panel-exam">
+    <p class="exam-intro">학년과 시기를 고르면 그 시기의 진도에 맞춘 <b>25문항 · 60분</b> 심화·경시 시험지가 바로 나옵니다. A4로 인쇄해 풀고, 오른쪽 위 QR로 정답·풀이를 확인하세요.</p>
+    <div class="chips" id="examGradeChips"></div>
+    <div class="chips" id="examMonthChips"></div>
+    <div class="exam-lead" id="examLead"></div>
+  </section>
+
   <section class="panel" id="panel-qr">
     <div class="qr-box">
       <h3>문제번호로 정답 확인</h3>
@@ -77,6 +85,7 @@
         <select id="qrCount">
           <option value="10">10문제</option>
           <option value="20">20문제</option>
+          <option value="25">25문제</option>
           <option value="30">30문제</option>
           <option value="32">32문제</option>
           <option value="2">10×10칸 2세트</option>
@@ -171,6 +180,11 @@
 <script src="assets/qr.js"></script>
 <script src="assets/generators.js"></script>
 <script src="assets/renderer.js"></script>
+<script src="assets/figures.js"></script>
+<script src="assets/exam-core.js"></script>
+<script src="assets/exam-low.js"></script>
+<script src="assets/exam-high.js"></script>
+<script src="assets/exam-sets.js"></script>
 <script src="assets/records.js"></script>
 <script src="assets/solve.js"></script>
 <script src="assets/solver.js"></script>
