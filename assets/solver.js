@@ -7,8 +7,10 @@ var Solver = (function () {
     open: false, sheet: null, setIndex: 0, setCount: 1, grid: null,
     cells: [], inputs: [], sel: 0, phase: 'ready',
     startMs: 0, elapsedSec: 0, timer: null, result: null, saved: false,
+    lock: false, pending: null,
     onSaved: null, onShowRecords: null
   };
+  var WRONG_PAUSE_MS = 400;   /* 오답이면 이만큼 빨갛게 보여 주고 다음 칸으로 */
   var bound = false;
 
   function $(id) { return document.getElementById(id); }
@@ -46,6 +48,7 @@ var Solver = (function () {
 
   function resetRun() {
     stopTimer();
+    cancelPending();
     st.grid = Solve.gridOf(st.sheet, st.setIndex);
     st.cells = Solve.cellsOf(st.grid);
     st.inputs = [];
@@ -111,7 +114,8 @@ var Solver = (function () {
     h += headerChips();
     h += '<div class="sv-mini">' + miniTable(g) + '</div>';
     h += '<button type="button" class="sv-start" data-act="start">시작</button>';
-    h += '<p class="sv-note">아래 숫자 키패드로 답을 넣고 <b>다음 칸 →</b> 또는 빈칸을 눌러 이동해요. ' +
+    h += '<p class="sv-note">답을 넣으면 <b>정답은 바로, 틀리면 살짝 보여 주고</b> 다음 칸으로 넘어가요. ' +
+      '실수했을 때는 <b>⌫</b>를 누르면 방금 칸으로 돌아가 고칠 수 있어요. ' +
       '100칸을 다 채우면 자동으로 채점됩니다.</p>';
     return h + '</div>';
   }
@@ -130,15 +134,23 @@ var Solver = (function () {
   }
 
   function runHTML() {
-    var g = st.grid || {};
-    var h = '<div class="sv-status">';
-    h += '<div class="sv-q"><b id="svQ"></b><span>=</span><i id="svType"></i></div>';
+    var h = '<div class="sv-run">';
+    /* 위: 시간 · 몇 칸 했는지 */
+    h += '<div class="sv-top">';
     h += '<div class="sv-timer" id="svTimer"><b id="svClock">0초</b><i id="svClock2">00:00</i></div>';
+    h += '<div class="sv-count"><b id="svFilled">0</b> / ' + st.cells.length + '칸<em>목표 2분</em></div>';
     h += '</div>';
-    h += '<div class="sv-progress"><span id="svFilled">0</span> / ' + st.cells.length + '칸<em>목표 2분</em></div>';
+    /* 가운데: 크게 키운 표 (머릿줄은 붙박이) */
     h += '<div class="sv-gridwrap">' + gridHTML(false) + '</div>';
+    /* 아래: 키패드 바로 위 '지금 · 다음' 미리보기 + 키패드 */
+    h += '<div class="sv-foot">';
+    h += '<div class="sv-peek">';
+    h += '<div class="sv-peek-now"><span>지금</span><b id="svQ"></b><em>=</em><i id="svType">?</i></div>';
+    h += '<div class="sv-peek-next"><span>다음</span><b id="svNext"></b><i id="svNext2"></i></div>';
+    h += '</div>';
     h += padHTML();
-    return h;
+    h += '</div>';
+    return h + '</div>';
   }
 
   function gridHTML(review) {
@@ -195,7 +207,7 @@ var Solver = (function () {
     h += '<div class="sv-kpi"><span>안 쓴 칸</span><b>' + g.blank + '</b></div>';
     h += '</div>';
     h += '<div class="sv-legend"><span class="ok">맞음</span><span class="no">틀림 (내 답 → 정답)</span></div>';
-    h += gridHTML(true);
+    h += '<div class="sv-reviewwrap">' + gridHTML(true) + '</div>';
     h += '<div class="sv-actions">';
     h += '<button type="button" class="primary" data-act="records">한 달 기록 보기</button>';
     h += '<button type="button" data-act="again">다시 풀기</button>';
@@ -220,9 +232,13 @@ var Solver = (function () {
   function updateStatus() {
     var cell = st.cells[st.sel];
     var q = $('svQ'), t = $('svType'), f = $('svFilled');
+    var nx = $('svNext'), nx2 = $('svNext2');
     if (q) q.textContent = Solve.labelOf(cell);
-    if (t) t.textContent = st.inputs[st.sel] || '';
+    if (t) t.textContent = st.inputs[st.sel] || '?';
     if (f) f.textContent = String(st.inputs.filter(function (v) { return v !== ''; }).length);
+    if (nx) nx.textContent = Solve.peekLabel(st.cells, st.sel, 1) || '—';
+    if (nx2) nx2.textContent = Solve.peekLabel(st.cells, st.sel, 2);
+    if (nx) nx.classList.toggle('last', st.sel >= st.cells.length - 1);
   }
   function updateSel() {
     var body = $('svBody');
@@ -237,32 +253,95 @@ var Solver = (function () {
     var hc = body.querySelector('th[data-hc="' + cell.col + '"]');
     if (hr) hr.classList.add('on');
     if (hc) hc.classList.add('on');
-    var wrap = body.querySelector('.sv-gridwrap');
-    if (td && wrap) {
-      var rt = td.getBoundingClientRect(), rw = wrap.getBoundingClientRect();
-      if (rt.top < rw.top + 30 || rt.bottom > rw.bottom + 120) {
-        try { td.scrollIntoView({ block: 'center' }); } catch (e) { }
-      }
-    }
+    centerCell(td);
+  }
+
+  /* 고른 칸이 표 영역 한가운데 오도록 부드럽게 스크롤 (머릿줄에 가리지 않게) */
+  function centerCell(td) {
+    if (!td || !td.getBoundingClientRect) return;
+    var wrap = $('svBody').querySelector('.sv-gridwrap');
+    if (!wrap) return;
+    var rt = td.getBoundingClientRect(), rw = wrap.getBoundingClientRect();
+    var head = wrap.querySelectorAll('thead th');
+    var headH = head.length ? head[0].getBoundingClientRect().height : 0;
+    var headW = head.length ? head[0].getBoundingClientRect().width : 0;
+    var wantTop = headH + (rw.height - headH) / 2 - rt.height / 2;
+    var wantLeft = headW + (rw.width - headW) / 2 - rt.width / 2;
+    var top = Math.max(0, wrap.scrollTop + (rt.top - rw.top) - wantTop);
+    var left = Math.max(0, wrap.scrollLeft + (rt.left - rw.left) - wantLeft);
+    try {
+      wrap.scrollTo({ top: top, left: left, behavior: 'smooth' });
+    } catch (e) { wrap.scrollTop = top; wrap.scrollLeft = left; }
   }
 
   /* ---------------- 입력 ---------------- */
+  function cancelPending() {
+    if (st.pending) { clearTimeout(st.pending); st.pending = null; }
+    st.lock = false;
+    var body = $('svBody');
+    if (body) Array.prototype.forEach.call(body.querySelectorAll('td.flash-no, td.flash-ok'), function (td) {
+      td.classList.remove('flash-no'); td.classList.remove('flash-ok');
+    });
+  }
+
   function inputDigit(ch) {
-    if (st.phase !== 'run') return;
+    if (st.phase !== 'run' || st.lock) return;
     var cur = st.inputs[st.sel] || '';
     if (cur.length >= Solve.MAX_DIGITS) return;
     st.inputs[st.sel] = cur + ch;
     paintCell(st.sel);
     updateStatus();
+    judgeAndGo(st.sel);
+  }
+
+  /* 한 칸 채점 → 정답이면 바로(0초), 틀리면 살짝 보여 주고 다음 칸으로 */
+  function judgeAndGo(i) {
+    var cell = st.cells[i];
+    var verdict = Solve.judgeCell(cell, st.inputs[i]);
+    if (verdict === 'wait') { maybeAutoGrade(); return; }
+    var td = cellEl(i);
+    if (verdict === 'ok') {
+      cancelPending();
+      if (td) td.classList.add('flash-ok');
+      goNext(i);
+      return;
+    }
+    st.lock = true;
+    if (td) td.classList.add('flash-no');
+    st.pending = setTimeout(function () {
+      st.pending = null;
+      st.lock = false;
+      if (!st.open || st.phase !== 'run') return;
+      var el = cellEl(i);
+      if (el) el.classList.remove('flash-no');
+      goNext(i);
+    }, WRONG_PAUSE_MS);
+  }
+
+  /* i 다음 칸으로 (다 찼으면 안 쓴 첫 칸) */
+  function goNext(i) {
+    moveTo(Solve.advanceIndex(st.cells, st.inputs, i));
     maybeAutoGrade();
   }
+
+  /* ⌫ — 지금 칸이 비어 있으면 방금 지나온 이전 칸으로 돌아가 지우고 다시 쓸 수 있게 */
   function backspace() {
-    if (st.phase !== 'run') return;
+    if (st.phase !== 'run' || st.lock) return;
     var cur = st.inputs[st.sel] || '';
-    st.inputs[st.sel] = cur.slice(0, -1);
-    paintCell(st.sel);
+    if (cur) {
+      st.inputs[st.sel] = cur.slice(0, -1);
+      paintCell(st.sel);
+      updateStatus();
+      return;
+    }
+    var prev = Solve.prevFilled(st.inputs, st.sel);
+    if (prev < 0) return;
+    st.inputs[prev] = '';
+    moveTo(prev);
+    paintCell(prev);
     updateStatus();
   }
+
   function moveTo(i) {
     if (!st.cells.length) return;
     st.sel = ((i % st.cells.length) + st.cells.length) % st.cells.length;
@@ -298,6 +377,7 @@ var Solver = (function () {
 
   function gradeNow() {
     if (st.phase !== 'run') return;
+    cancelPending();
     st.elapsedSec = Math.max(0, Math.round((Date.now() - st.startMs) / 1000));
     stopTimer();
     st.result = Solve.grade(st.cells, st.inputs);
@@ -347,6 +427,7 @@ var Solver = (function () {
       var key = el.closest('[data-key]');
       if (key) {
         var k = key.getAttribute('data-key');
+        if (k === 'next') cancelPending();
         if (/^\d$/.test(k)) inputDigit(k);
         else if (k === 'del') backspace();
         else if (k === 'next') nextCell();
@@ -354,7 +435,7 @@ var Solver = (function () {
         return;
       }
       var td = el.closest('[data-cell]');
-      if (td && st.phase === 'run') moveTo(parseInt(td.getAttribute('data-cell'), 10) || 0);
+      if (td && st.phase === 'run') { cancelPending(); moveTo(parseInt(td.getAttribute('data-cell'), 10) || 0); }
     });
 
     $('svClose').onclick = close;

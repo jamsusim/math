@@ -61,6 +61,48 @@ var Solve = (function () {
     return String(v === null || v === undefined ? '' : v);
   }
 
+  /* 정답 자리수만큼 쳤는가 — 이만큼 치면 바로 채점하고 다음 칸으로 넘어간다.
+     예) 답이 56 이면 '5' 는 아직, '56' 이면 다 씀. 답이 7 이면 '7' 에서 다 씀. */
+  function isComplete(cell, given) {
+    var g = digitsOf(given);
+    if (!cell || g === '') return false;
+    return g.length >= numText(cell.answer).length;
+  }
+
+  /* 한 칸 채점: 'ok'(정답) | 'no'(오답) | 'wait'(아직 다 안 씀) */
+  function judgeCell(cell, given) {
+    var g = digitsOf(given);
+    if (!cell || g === '') return 'wait';
+    if (!isComplete(cell, given)) return 'wait';
+    return Number(g) === Number(cell.answer) ? 'ok' : 'no';
+  }
+
+  /* 다음에 갈 칸: 바로 뒤에서부터 처음 만나는 빈 칸, 다 찼으면 그다음 칸 */
+  function advanceIndex(cells, inputs, sel) {
+    var n = (cells && cells.length) || 0;
+    if (!n) return 0;
+    inputs = inputs || [];
+    for (var k = 1; k <= n; k++) {
+      var i = (sel + k) % n;
+      if (!inputs[i]) return i;
+    }
+    return (sel + 1) % n;
+  }
+
+  /* ⌫ 로 되돌아갈 칸: 앞쪽에서 가장 가까운, 답을 써 둔 칸 (없으면 -1) */
+  function prevFilled(inputs, sel) {
+    inputs = inputs || [];
+    for (var i = Math.min(sel, inputs.length) - 1; i >= 0; i--) if (inputs[i]) return i;
+    return -1;
+  }
+
+  /* 미리보기: sel 다음으로 몇 번째 칸인지(k=1,2)의 문제 글자 */
+  function peekLabel(cells, sel, k) {
+    var n = (cells && cells.length) || 0;
+    if (!n) return '';
+    return labelOf(cells[(sel + (k || 1)) % n]);
+  }
+
   /* 채점: 칸 목록 + 입력값 배열 → 맞은/틀린/안 쓴 칸 */
   function grade(cells, inputs) {
     inputs = inputs || [];
@@ -158,6 +200,11 @@ var Solve = (function () {
     labelOf: labelOf,
     digitsOf: digitsOf,
     numText: numText,
+    isComplete: isComplete,
+    judgeCell: judgeCell,
+    advanceIndex: advanceIndex,
+    prevFilled: prevFilled,
+    peekLabel: peekLabel,
     grade: grade,
     fmtSec: fmtSec,
     fmtClock: fmtClock,

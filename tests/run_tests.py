@@ -1184,6 +1184,51 @@ def test_solver(ctx):
           "중간 채점이 기록 대상이 됨 (%d칸 비었음)" % partial["blank"])
     check(j("Solve.shouldSave(null)") is False, "빈 결과가 기록 대상이 됨")
 
+    # ---------- 자동 넘김: 정답 자리수만큼 치면 채점 ----------
+    c56 = {"a": 7, "op": "×", "b": 8, "answer": 56}
+    c7 = {"a": 7, "op": "×", "b": 1, "answer": 7}
+    c100 = {"a": 10, "op": "×", "b": 10, "answer": 100}
+    check(j("Solve.isComplete(%s,'5')" % json.dumps(c56)) is False, "'5' 인데 다 쳤다고 봄")
+    check(j("Solve.isComplete(%s,'56')" % json.dumps(c56)) is True, "'56' 인데 다 안 쳤다고 봄")
+    check(j("Solve.isComplete(%s,'7')" % json.dumps(c7)) is True, "한 자리 정답인데 다 안 쳤다고 봄")
+    check(j("Solve.isComplete(%s,'')" % json.dumps(c56)) is False, "빈 입력인데 다 쳤다고 봄")
+    check(j("Solve.judgeCell(%s,'5')" % json.dumps(c56)) == "wait", "중간 입력에 채점함")
+    check(j("Solve.judgeCell(%s,'56')" % json.dumps(c56)) == "ok", "정답인데 ok 가 아님")
+    check(j("Solve.judgeCell(%s,'15')" % json.dumps(c56)) == "no", "오답인데 no 가 아님")
+    check(j("Solve.judgeCell(%s,'7')" % json.dumps(c7)) == "ok", "한 자리 정답 판정 오류")
+    check(j("Solve.judgeCell(%s,'10')" % json.dumps(c100)) == "wait", "세 자리 정답 중간에 채점함")
+    check(j("Solve.judgeCell(%s,'100')" % json.dumps(c100)) == "ok", "100 판정 오류")
+    check(j("Solve.judgeCell(%s,'')" % json.dumps(c56)) == "wait", "빈 답에 채점함")
+    check(j("Solve.judgeCell(null,'56')") == "wait", "없는 칸에 채점함")
+
+    # ---------- 자동 넘김: 다음 칸 고르기 ----------
+    cells100 = [{"i": i, "row": i // 10, "col": i % 10, "answer": i} for i in range(100)]
+    blanks = [""] * 100
+    check(j("Solve.advanceIndex(%s,%s,0)" % (json.dumps(cells100), json.dumps(blanks))) == 1,
+          "다음 칸 이동 오류")
+    nearly = ["9"] * 100
+    nearly[37] = ""
+    check(j("Solve.advanceIndex(%s,%s,12)" % (json.dumps(cells100), json.dumps(nearly))) == 37,
+          "안 쓴 칸으로 건너뛰지 못함")
+    full_inputs = ["9"] * 100
+    check(j("Solve.advanceIndex(%s,%s,99)" % (json.dumps(cells100), json.dumps(full_inputs))) == 0,
+          "마지막 칸 다음이 처음으로 안 감")
+    check(j("Solve.advanceIndex([],[],0)") == 0, "빈 표에서 다음 칸 오류")
+
+    # ---------- ⌫ 로 방금 칸 되돌아가기 ----------
+    check(j("Solve.prevFilled(%s,5)" % json.dumps(["", "", "", "", "", "", ""])) == -1,
+          "안 쓴 칸만 있는데 되돌아갈 칸이 있음")
+    check(j("Solve.prevFilled(%s,5)" % json.dumps(["a", "", "", "b", "", "", ""])) == 3,
+          "가장 가까운 앞 칸으로 안 감")
+    check(j("Solve.prevFilled(%s,0)" % json.dumps(["a", "b"])) == -1, "첫 칸에서 앞으로 감김")
+
+    # ---------- 미리보기 문제 글자 ----------
+    peek_cells = [{"a": 7, "op": "×", "b": 8}, {"a": 6, "op": "×", "b": 9}, {"a": 5, "op": "×", "b": 4}]
+    check(j("Solve.peekLabel(%s,0,1)" % json.dumps(peek_cells)) == "6 × 9", "다음 문제 미리보기 오류")
+    check(j("Solve.peekLabel(%s,0,2)" % json.dumps(peek_cells)) == "5 × 4", "다다음 문제 미리보기 오류")
+    check(j("Solve.peekLabel(%s,2,1)" % json.dumps(peek_cells)) == "7 × 8", "끝에서 처음으로 안 감")
+    check(j("Solve.peekLabel([],0,1)") == "", "빈 표 미리보기 오류")
+
     # ---------- 시간 표시 · 목표 ----------
     check(j("Solve.fmtSec(42)") == "42초", "초 표시 오류")
     check(j("Solve.fmtSec(0)") == "0초", "0초 표시 오류")
@@ -1257,7 +1302,7 @@ def test_wiring():
     check("assets/records.js" in html, "index.html 에 records.js 가 없음")
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
-    check("math-practice-v7" in sw, "sw.js 캐시 버전이 v7 이 아님")
+    check("math-practice-v8" in sw, "sw.js 캐시 버전이 v8 이 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
@@ -1285,7 +1330,7 @@ def test_wiring():
     check('id="solveOverlay"' in html and 'id="svBody"' in html, "바로 풀기 화면 요소가 없음")
     check("openSolver" in app and "Solver.open" in app, "app.js 에 바로 풀기 연결이 없음")
     check("recView.period" in app and "data-period" in app, "기간(한 달) 전환이 없음")
-    for key in ("svClock", "sv-pad", "채점하기", "다음 칸"):
+    for key in ("svClock", "sv-pad", "채점하기", "다음 칸", "svNext", "sv-peek"):
         check(key in html or key in open(os.path.join(ROOT, "assets", "solver.js"), encoding="utf-8").read(),
               "solver 화면에 %s 가 없음" % key)
     check("btnSolve" in app, "app.js 가 바로 풀기 버튼을 쓰지 않음")
