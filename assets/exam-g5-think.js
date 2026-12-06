@@ -2119,6 +2119,21 @@
     return svg(W, H, s, 'fig-stack');
   }
 
+  /* 정육면체 (모서리 길이가 같은 입체) */
+  function cubeFig(lab) {
+    var u = 62, d = 22, pad = 22;
+    var W = u + d + pad * 2, H = u + d + pad * 2 + 12;
+    var x = pad + 4, y = H - pad - 12;
+    var s = '';
+    s += '<polygon class="fg-cell" points="' + r1(x) + ',' + r1(y - u) + ' ' + r1(x + u) + ',' + r1(y - u) +
+      ' ' + r1(x + u + d) + ',' + r1(y - u - d) + ' ' + r1(x + d) + ',' + r1(y - u - d) + '"/>';
+    s += '<polygon class="fg-cell" points="' + r1(x + u) + ',' + r1(y - u) + ' ' + r1(x + u + d) + ',' +
+      r1(y - u - d) + ' ' + r1(x + u + d) + ',' + r1(y - d) + ' ' + r1(x + u) + ',' + r1(y) + '"/>';
+    s += rect(x, y - u, u, u, 'fg-cell');
+    if (lab) s += tx(x + u / 2, H - 4, lab, 'fg-note', 'middle');
+    return svg(W, H, s, 'fig-cube');
+  }
+
   /* 1. 소수를 곱했을 때의 범위 (3점) */
   def('g512decRange', function (rng) {
     var k = 0, P = 0, list = [], guard = 0;
@@ -2248,7 +2263,7 @@
     var a = rng.int(3, 9);
     var sum = 12 * a, area = a * a;
     var stem = ['정육면체의 모든 모서리의 길이의 합이 ' + sum + ' cm입니다. 이 정육면체의 한 면의 넓이는 몇 ㎠입니까?'];
-    return mcNum(rng, stem, fig(Fig.box(96, 76, 46, { labels: ['? cm', '', ''] })), area, '㎠',
+    return mcNum(rng, stem, fig(cubeFig('? cm')), area, '㎠',
       [a * 2, sum / 4, area + a, a * a * 6],
       '정육면체는 길이가 같은 모서리가 12개이므로 한 모서리는 ' + sum + ' ÷ 12 = ' + a + ' cm입니다. ' +
       '한 면은 한 변이 ' + a + ' cm인 정사각형이므로 넓이는 ' + a + ' × ' + a + ' = ' + area + ' ㎠입니다.',
@@ -2303,7 +2318,7 @@
   def('g512cubeSurface', function (rng) {
     var a = rng.int(2, 9), area = 6 * a * a;
     var stem = ['정육면체의 겉넓이가 ' + area + ' ㎠입니다. 이 정육면체의 한 모서리의 길이는 몇 cm입니까?'];
-    return mcNum(rng, stem, fig(Fig.box(90, 72, 44, { labels: ['? cm', '', ''] })), a, 'cm',
+    return mcNum(rng, stem, fig(cubeFig('? cm')), a, 'cm',
       [a + 1, a - 1, area / 3, a * 2],
       '정육면체는 넓이가 같은 면이 6개이므로 한 면의 넓이는 ' + area + ' ÷ 6 = ' + (a * a) + ' ㎠입니다. ' +
       '한 면의 넓이가 ' + (a * a) + ' ㎠인 정사각형의 한 변은 ' + a + ' cm입니다.',
