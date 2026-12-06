@@ -65,10 +65,13 @@
       '3': 'bignumPlace numCard mulCipher mulApply divRemainder angleBasic angleLine ruleTable seqRule '
         + 'addSubStory bignumPlace numCard mulCipher mulApply divRemainder angleBasic angleLine '
         + 'ruleTable seqRule addSubStory bignumPlace divRemainder angleBasic ruleTable seqRule ',
-      '6': 'bignumPlace angleBasic angleLine polygonAngle mulApply divRemainder turnShape tileMissing '
-        + 'barDeep ruleTable bignumPlace angleBasic angleLine polygonAngle mulApply divRemainder '
-        + 'turnShape tileMissing barDeep ruleTable angleBasic angleLine polygonAngle turnShape '
-        + 'ruleTable ',
+      /* 초4 6월은 잠수네 심화 시험지(4학년 1학기 6월) 사진 4장의 발상으로 짠 사고력 25유형을
+         한 번씩만 쓴다 (assets/exam-g4-6.js). 1학기 전 단원 결이라 기본 계산 문제는 없다. */
+      '6': 'g46cardBig g46angleSumDiff g46divRemMax g46slideMove g46barRead '
+        + 'g46digitalFive g46angleAround g46squareOverlap g46trapezRegular g46mulCrypt '
+        + 'g46promiseQuotRem g46albumFlip g46digitalExpr g46barCellUnit g46tableRule '
+        + 'g46twoBarChain g46seqArray g46polygonInterior g46digit8Count g46intervalTime '
+        + 'g46arrangeCount g46seqSum g46condCount g46foldHole g46sumPuzzle ',
       '9': 'bignumPlace tileMissing turnShape angleLine polygonAngle mulCipher barDeep ruleTable '
         + 'divRemainder fracBasic decCalc angleBasic numCard foldAngle bignumPlace tileMissing '
         + 'turnShape polygonAngle mulCipher barDeep ruleTable fracBasic decCalc angleBasic numCard ',
@@ -181,7 +184,9 @@
       var title = label + ' 심화·경시 테스트';
       var note = (grade === 4 && m === '12')
         ? '사고력 확장 25유형'
-        : MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점';
+        : (grade === 4 && m === '6')
+          ? '사고력 25유형 · 1학기 총정리'
+          : MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점';
       MathGen.register({
         id: 'exam-' + grade + '-' + m,
         tab: 'exam', grade: String(grade), month: m,

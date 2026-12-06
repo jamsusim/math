@@ -35,7 +35,7 @@ def check(cond, msg):
 def load_ctx():
     ctx = quickjs.Context()
     for name in ("qr.js", "generators.js", "renderer.js", "figures.js", "exam-core.js",
-                 "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-sets.js",
+                 "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-g4-6.js", "exam-sets.js",
                  "records.js", "sync.js", "solve.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
         for mod in ("QR", "MathGen", "Render", "Records", "Sync", "Solve", "Fig", "Exam"):
@@ -865,6 +865,346 @@ def test_exam_sets(ctx):
           "QR 로 되살린 시험지가 다름")
 
 
+# ---------------------------------------------------------------- 초4 6월 사고력 25유형
+G46_KEYS = [
+    "g46cardBig", "g46angleSumDiff", "g46divRemMax", "g46slideMove", "g46barRead",
+    "g46digitalFive", "g46angleAround", "g46squareOverlap", "g46trapezRegular", "g46mulCrypt",
+    "g46promiseQuotRem", "g46albumFlip", "g46digitalExpr", "g46barCellUnit", "g46tableRule",
+    "g46twoBarChain", "g46seqArray", "g46polygonInterior", "g46digit8Count", "g46intervalTime",
+    "g46arrangeCount", "g46seqSum", "g46condCount", "g46foldHole", "g46sumPuzzle",
+]
+ROT_MAP = {"0": "0", "1": "1", "2": "2", "5": "5", "6": "9", "8": "8", "9": "6"}
+
+
+def rot180(s):
+    out = []
+    for ch in reversed(str(s)):
+        if ch not in ROT_MAP:
+            return None
+        out.append(ROT_MAP[ch])
+    t = "".join(out)
+    return None if t.startswith("0") else int(t)
+
+
+def _g46_one(ctx, key, seed):
+    js = "JSON.stringify(Exam.GEN[%s](MathGen.rng(%s),{grade:4,month:'6',tier:'m'}))" % (
+        json.dumps(key), json.dumps(seed))
+    return json.loads(ctx.eval(js))
+
+
+def _g46_num(p):
+    shown = _ex_answer_value(p).split(" ")[0]
+    return shown
+
+
+def test_exam_g46(ctx):
+    """초4 6월 세트의 25유형을 여러 문제번호로 만들며 답을 meta 로 다시 계산해 확인한다."""
+    import itertools
+    rng = random.Random(20261207)
+    seeds = ["261207-%05d" % rng.randrange(100000) for _ in range(6)]
+
+    def perms_max_diff(digits):
+        best = None
+        for perm in itertools.permutations(digits):
+            if perm[0] == 0:
+                continue
+            v = int("".join(str(x) for x in perm))
+            if best is None or v > best:
+                best = v
+        return best
+
+    def perms_min(digits):
+        best = None
+        for perm in itertools.permutations(digits):
+            if perm[0] == 0:
+                continue
+            v = int("".join(str(x) for x in perm))
+            if best is None or v < best:
+                best = v
+        return best
+
+    for key in G46_KEYS:
+        for sd in seeds:
+            p = _g46_one(ctx, key, sd)
+            check(p is not None, "%s: 문제가 만들어지지 않음 (%s)" % (key, sd))
+            if not p:
+                continue
+            m = p.get("meta") or {}
+            where = "%s %s" % (key, sd)
+            shown = _g46_num(p)
+
+            if key == "g46cardBig":
+                cards = m["cards"]
+                check(len(set(cards)) == 4, "%s: 카드가 중복됨 %s" % (where, cards))
+                big, small = perms_max_diff(cards), perms_min(cards)
+                check(m["big"] == big and m["small"] == small, "%s: 가장 큰/작은 수 오류 %s %s" % (where, big, small))
+                check(m["num"] == big - small, "%s: 차 계산 오류" % where)
+                check(int(shown) == m["num"], "%s: 정답 표시가 다름" % where)
+
+            elif key == "g46angleSumDiff":
+                check(m["big"] + m["small"] == m["sum"], "%s: 합 오류" % where)
+                check(m["big"] - m["small"] == m["diff"], "%s: 차 오류" % where)
+                check(0 < m["small"] < 180 and m["sum"] < 180, "%s: 각도 범위 오류" % where)
+                check(int(shown) == m["big"], "%s: 정답 표시가 다름" % where)
+
+            elif key == "g46divRemMax":
+                n0 = m["num"]
+                check(n0 == m["d"] * m["q"] + (m["d"] - 1), "%s: 나머지 최대값 오류" % where)
+                check(n0 // m["d"] == m["q"] and n0 % m["d"] == m["d"] - 1,
+                      "%s: 몫·나머지 검산 실패" % where)
+
+            elif key == "g46slideMove":
+                cells = [tuple(c) for c in m["cells"]]
+                moved = set((r - m["dy"], c + m["dx"]) for r, c in cells)
+                want = len(set(cells) & moved)
+                check(m["num"] == want, "%s: 겹치는 칸 오류 (%d vs %d)" % (where, m["num"], want))
+                check(2 <= want <= 4, "%s: 겹치는 칸 수가 너무 작거나 큼 (%d)" % (where, want))
+                check(all(0 <= r < 6 and 0 <= c < 6 for r, c in moved), "%s: 민 도형이 격자 밖" % where)
+
+            elif key == "g46barRead":
+                vals = m["vals"]
+                check(m["num"] == max(vals) - min(vals), "%s: 차 계산 오류" % where)
+
+            elif key == "g46digitalFive":
+                num = m["num"]
+                check(len(str(num)) == 5, "%s: 다섯 자리 아님" % where)
+                check(len(set(str(num))) == 5, "%s: 카드가 중복됨 (%s)" % (where, num))
+                check(all(d in ROT_MAP for d in str(num)), "%s: 돌릴 수 없는 숫자" % where)
+                r = rot180(str(num))
+                check(r is not None and num - r == m["target"], "%s: 180° 돌린 값 오류 (%s)" % (where, r))
+                group = []
+                for perm in itertools.product("0125689", repeat=5):
+                    if len(set(perm)) < 5 or perm[0] == "0":
+                        continue
+                    v = int("".join(perm))
+                    rv = rot180(str(v))
+                    if rv is not None and v - rv == m["target"]:
+                        group.append(v)
+                check(group, "%s: 조건을 만족하는 수가 없음" % where)
+                check(m["num"] == max(group), "%s: 가장 큰 수가 아님 (%s vs %s)" % (where, m["num"], max(group)))
+
+            elif key == "g46angleAround":
+                total = m["a"] + m["b"] + m["c"] + m["d"]
+                check(total == 180, "%s: 네 각의 합이 180°가 아님 (%d)" % (where, total))
+                check(m["x"] == m["a"] + m["b"] and m["y"] == m["b"] + m["c"] + m["d"],
+                      "%s: 호의 각 오류" % where)
+                check(m["num"] == m["b"] and m["x"] + m["y"] - 180 == m["b"], "%s: 정답 오류" % where)
+                check(min(m["a"], m["b"], m["c"], m["d"]) >= 20, "%s: 너무 작은 각" % where)
+
+            elif key == "g46squareOverlap":
+                check(m["g1"] != m["g2"], "%s: 두 각이 같음 (%d)" % (where, m["g1"]))
+                check(m["num"] == 90 - m["g1"] - m["g2"], "%s: 남은 각 오류" % where)
+                check(m["num"] > 10, "%s: 남은 각이 너무 작음" % where)
+                check(m["num"] != m["g1"] and m["num"] != m["g2"], "%s: 정답이 주어진 각과 같음" % where)
+
+            elif key == "g46trapezRegular":
+                t, n = m["t"], m["n"]
+                check(abs(2 * t - (180 - 360 / n)) < 1e-9,
+                      "%s: 정다각형 내각과 사다리꼴 각이 맞지 않음 (t=%d, n=%d)" % (where, t, n))
+                check(360 / (180 - 2 * t) == n, "%s: 각형 계산 오류" % where)
+                check(int(shown.rstrip("각형") or 0) == n, "%s: 정답 표시가 다름" % where)
+
+            elif key == "g46mulCrypt":
+                A, B = m["A"], m["B"]
+                rows = m["rows"]
+                chosen = [tuple(c) for c in m["chosen"]]
+                check(rows[0] == str(A) and rows[1] == str(B), "%s: 세로셈 값 오류" % where)
+                check(int(rows[2]) == A * (B % 10) and int(rows[3]) == A * (B // 10)
+                      and int(rows[4]) == A * B, "%s: 부분곱 오류" % where)
+                grid = [list(r) for r in rows]
+                for (ri, ci), sym in zip(chosen, ["가", "나", "다"]):
+                    grid[ri][ci] = sym
+                pat = ["".join(r) for r in grid]
+                joined = "".join(pat)
+                check(all(joined.count(sym) == 1 for sym in "가나다"),
+                      "%s: 기호가 한 번씩 나오지 않음 %s" % (where, pat))
+                sols = []
+                for x, y, z in itertools.permutations(range(10), 3):
+                    mp = {"가": str(x), "나": str(y), "다": str(z)}
+                    nums = []
+                    ok = True
+                    for r in pat:
+                        s2 = "".join(mp.get(ch, ch) for ch in r)
+                        if len(s2) != len(r) or (len(r) > 1 and s2[0] == "0"):
+                            ok = False
+                            break
+                        nums.append(int(s2))
+                    if not ok:
+                        continue
+                    if len(str(nums[0])) != 3 or len(str(nums[1])) != 2:
+                        continue
+                    if nums[0] * (nums[1] % 10) != nums[2] or nums[0] * (nums[1] // 10) != nums[3]:
+                        continue
+                    if nums[0] * nums[1] != nums[4]:
+                        continue
+                    sols.append((x, y, z))
+                check(len(sols) == 1, "%s: 복면산 해가 하나가 아님 (%s)" % (where, sols))
+                if sols:
+                    check(m["num"] == sum(sols[0]), "%s: 가+나+다 오류" % where)
+
+            elif key == "g46promiseQuotRem":
+                A = m["num"]
+                x1 = A // 5 + A // 7
+                x2 = A % 5 + A % 7
+                check(m["x1"] == x1 and m["x2"] == x2, "%s: 약속된 연산 값 오류" % where)
+                same = [n for n in range(10, 100) if n // 5 + n // 7 == x1 and n % 5 + n % 7 == x2]
+                check(same == [A], "%s: 해가 하나가 아님 (%s)" % (where, same))
+                check(m["x2"] <= 9, "%s: 나머지 합이 두 자리" % where)
+
+            elif key == "g46albumFlip":
+                states = m["states"]
+                check(len(states) == 8, "%s: 사람이 8명이 아님" % where)
+                want = sum(1 for r, mm in states if r == 90)
+                check(m["num"] == want, "%s: 똑바로 선 사람 수 오류 (%d vs %d)" % (where, m["num"], want))
+                check(2 <= want <= 4, "%s: 정답이 너무 크거나 작음" % where)
+
+            elif key == "g46digitalExpr":
+                terms = [m["num"] if t == "\u25a1" or t == "□" else t for t in m["terms"]]
+                orig = sum(terms)
+                rot = 0
+                ok = True
+                for t in reversed(terms):
+                    rv = rot180(str(t))
+                    if rv is None:
+                        ok = False
+                        break
+                    rot += rv
+                check(ok and orig == rot, "%s: 180° 돌린 식의 값이 다름 (%d vs %d)" % (where, orig, rot))
+                pool = []
+                for t1 in "125689":
+                    for t2 in "0125689":
+                        v = int(t1 + t2)
+                        if rot180(str(v)) is not None:
+                            pool.append(v)
+                sols = []
+                for cand in pool:
+                    tt = [cand if t == "\u25a1" or t == "□" else t for t in m["terms"]]
+                    s1 = sum(tt)
+                    s2 = 0
+                    good = True
+                    for t in reversed(tt):
+                        rv = rot180(str(t))
+                        if rv is None:
+                            good = False
+                            break
+                        s2 += rv
+                    if good and s1 == s2:
+                        sols.append(cand)
+                check(sols == [m["num"]], "%s: 빈 칸의 해가 하나가 아님 (%s)" % (where, sols))
+
+            elif key == "g46barCellUnit":
+                counts, unit = m["counts"], m["unit"]
+                check(len(counts) == 5 and min(counts) >= 1, "%s: 칸 수 이상" % where)
+                check(m["total"] == sum(counts) * unit, "%s: 전체 합계 오류" % where)
+                check(m["num"] == counts[m["idx"]] * unit, "%s: 항목 값 오류" % where)
+                check(m["total"] % sum(counts) == 0, "%s: 한 칸이 나누어떨어지지 않음" % where)
+
+            elif key == "g46tableRule":
+                u, d = m["u"], m["d"]
+                check(m["num"] == d / 100, "%s: ③ 값 오류" % where)
+                check(shown == "%.2f" % (d / 100), "%s: 소수 두 자리 표기 오류 (%s)" % (where, shown))
+                check(u > d, "%s: 규칙에 맞지 않는 값" % where)
+                check(2 * u + d < 3000, "%s: 표의 수가 너무 큼" % where)
+
+            elif key == "g46twoBarChain":
+                jelly, candy = m["jelly"], m["candy"]
+                k = m["k"]
+                check(len(jelly) == 5 and len(candy) == 5, "%s: 요일 수 오류" % where)
+                check(jelly[3] + candy[3] == k, "%s: 목요일 합 오류" % where)
+                rev = [500 * jelly[i] + 400 * candy[i] for i in range(5)]
+                check(rev == m["rev"], "%s: 판매 금액 오류" % where)
+                check(m["num"] == max(rev) - min(rev), "%s: 최대·최소 차 오류" % where)
+                check(m["rev"][3] - 400 * k > 0 and (m["rev"][3] - 400 * k) % 100 == 0,
+                      "%s: 목요일 역추론이 정수로 떨어지지 않음" % where)
+                check(rev.count(max(rev)) == 1 and rev.count(min(rev)) == 1, "%s: 최대/최소 날이 겹침" % where)
+
+            elif key == "g46seqArray":
+                g = m["grid"]
+                check(len(g) == 4 and all(len(r) == 4 for r in g), "%s: 표 크기 오류" % where)
+                for i in range(4):
+                    for j in range(4):
+                        if i == 0 and j > 0:
+                            check(g[0][j] - g[0][j - 1] == g[0][1] - g[0][0], "%s: 첫 줄 규칙 오류" % where)
+                        if j == 0 and i > 1:
+                            check(g[i][0] - g[i - 1][0] == g[2][0] - g[1][0], "%s: 첫 열 규칙 오류" % where)
+                        if i > 0 and j > 0:
+                            check(g[i][j] == g[i - 1][j] + g[i][j - 1], "%s: 배열표 칸 오류" % where)
+                check(m["num"] == g[3][3], "%s: 정답 오류" % where)
+
+            elif key == "g46polygonInterior":
+                k2, n = m["k"], m["n"]
+                check(n == 2 * (k2 + 1), "%s: 각형 계산 오류" % where)
+                check(abs(m["inner"] - 180 * k2 / (k2 + 1)) < 1e-9, "%s: 내각 오류" % where)
+                check(abs(m["inner"] + m["outer"] - 180) < 1e-9, "%s: 내각+외각 오류" % where)
+
+            elif key == "g46digit8Count":
+                N = m["N"]
+                want = sum(1 for n in range(1, N + 1) if "8" in str(n))
+                check(m["num"] == want, "%s: 8이 들어간 수 세기 오류 (%d vs %d)" % (where, m["num"], want))
+
+            elif key == "g46intervalTime":
+                start, iv, end = m["start"], m["interval"], m["end"]
+                want = (end - start) // iv + 1
+                check(end > start and (end - start) % iv == 0, "%s: 출발 시각 설정 오류" % where)
+                check(m["num"] == want, "%s: 버스 수 오류" % where)
+
+            elif key == "g46arrangeCount":
+                names = m["names"]
+                cnt = 0
+                for perm in itertools.permutations(names):
+                    idx = {n: i for i, n in enumerate(perm)}
+                    if m["mode"] == "adjacent":
+                        if abs(idx[names[0]] - idx[names[1]]) == 1:
+                            cnt += 1
+                    elif m["mode"] == "frontBack":
+                        if perm[0] != names[2] and perm[4] == names[3]:
+                            cnt += 1
+                    else:
+                        if idx[names[1]] > 0 and perm[idx[names[1]] - 1] == names[0]:
+                            cnt += 1
+                check(m["num"] == cnt, "%s: 경우의 수 오류 (%d vs %d)" % (where, m["num"], cnt))
+
+            elif key == "g46seqSum":
+                seq = m["seq"]
+                check(len(seq) == 10, "%s: 항 수 오류" % where)
+                for i in range(2, 10):
+                    check(seq[i] == seq[i - 1] + seq[i - 2], "%s: 수열 규칙 오류" % where)
+                check(m["num"] == seq[9], "%s: 열 번째 수 오류" % where)
+
+            elif key == "g46condCount":
+                N, m1, m2 = m["N"], m["m1"], m["m2"]
+                want = sum(1 for n in range(1, N + 1) if n % m1 == 0 and n % m2 != 0)
+                check(m["num"] == want, "%s: 개수 오류 (%d vs %d)" % (where, m["num"], want))
+                check(m2 % m1 != 0, "%s: 배수 관계가 겹침" % where)
+
+            elif key == "g46foldHole":
+                pts = set()
+                for x, y in m["holes"]:
+                    for sx in (x, -x):
+                        for sy in (y, -y):
+                            pts.add((sx, sy))
+                check(m["num"] == len(pts), "%s: 구멍 수 오류 (%d vs %d)" % (where, m["num"], len(pts)))
+                check(2 <= m["num"] <= 8, "%s: 구멍 수가 이상함" % where)
+
+            elif key == "g46sumPuzzle":
+                a, b, ssum = m["a"], m["b"], m["sum"]
+                digits = list(str(a) + str(b) + str(ssum))
+                check(sorted(digits) == list("123456789"), "%s: 1~9를 한 번씩 쓰지 않음" % where)
+                check(a + b == ssum, "%s: 덧셈 오류" % where)
+                check(m["num"] == 981, "%s: 가장 큰 합이 981 이 아님" % where)
+
+    # 문제번호 QR 로 같은 시험지를 되살릴 수 있어야 한다
+    a = json.loads(ctx.eval("JSON.stringify(MathGen.generate('exam-4-6','261207-60606',25))"))
+    b = json.loads(ctx.eval("JSON.stringify(MathGen.generate('exam-4-6','261207-60606',25))"))
+    check(json.dumps(a["problems"], ensure_ascii=False) == json.dumps(b["problems"], ensure_ascii=False),
+          "exam-4-6: 같은 문제번호에서 다른 시험지가 나옴")
+    url = ctx.eval("Render.answerURL(%s)" % json.dumps(a))
+    check("type=exam-4-6" in url and "count=25" in url, "exam-4-6: QR 주소에 유형/문항 수가 없음 (%r)" % url)
+    html = ctx.eval("Render.paperHTML(MathGen.generate('exam-4-6','261207-60606',25))")
+    check(html.count('class="ex-prob ') == 25, "exam-4-6: 문제지에 25문항이 그려지지 않음 (%d)" % html.count('class="ex-prob '))
+    check(html.count("<svg") >= 18, "exam-4-6: 그림이 18개보다 적음 (%d)" % html.count("<svg"))
+
+
 # ---------------------------------------------------------------- 재현성
 def test_determinism(ctx, ids, sheets):
     for tid in ids:
@@ -1409,7 +1749,7 @@ def test_wiring():
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
     check("'./assets/sync.js'" in sw, "sw.js 캐시 목록에 sync.js 가 없음")
-    check("math-practice-v11" in sw, "sw.js 캐시 버전이 v11 이 아님")
+    check("math-practice-v12" in sw, "sw.js 캐시 버전이 v12 이 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
@@ -1429,7 +1769,8 @@ def test_wiring():
 
     # ---------- 심화·경시 탭 연결 ----------
     for name in ("assets/figures.js", "assets/exam-core.js", "assets/exam-low.js",
-                 "assets/exam-high.js", "assets/exam-g4-think.js", "assets/exam-sets.js"):
+                 "assets/exam-high.js", "assets/exam-g4-think.js", "assets/exam-g4-6.js",
+                 "assets/exam-sets.js"):
         check(name in html, "index.html 에 %s 가 없음" % name)
         check(("'./%s'" % name) in sw, "sw.js 캐시 목록에 %s 가 없음" % name)
         check(html.find(name) < html.find("assets/app.js"), "%s 가 app.js 보다 뒤에 있음" % name)
@@ -2145,6 +2486,7 @@ def main():
             print("  ok", tid, count)
 
     test_exam_sets(ctx)
+    test_exam_g46(ctx)
     test_determinism(ctx, ids, seeds)
     test_qr(ctx)
     test_render(ctx)
