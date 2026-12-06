@@ -58,7 +58,9 @@ def main():
         page.evaluate("window.print = function(){}")
 
         sw = page.evaluate("() => fetch('sw.js', {cache:'no-store'}).then(r => r.text())")
-        print("라이브 sw.js v10:", "math-practice-v10" in sw)
+        app_js = page.evaluate("() => fetch('assets/app.js', {cache:'no-store'}).then(r => r.text())")
+        print("라이브 sw.js v11:", "math-practice-v11" in sw, "| app.js 새 버전:",
+              "autocapitalize" in app_js, "| 동기화 UI:", "syncSettingsHTML" in app_js)
         js = page.evaluate("() => fetch('assets/sync.js', {cache:'no-store'}).then(r => r.text())")
         print("라이브 sync.js 서빙:", "math-practice-sync" in js, "| roundSeries:",
               "roundSeries" in page.evaluate("() => fetch('assets/records.js', {cache:'no-store'}).then(r => r.text())"))
