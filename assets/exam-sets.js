@@ -72,9 +72,13 @@
       '9': 'bignumPlace tileMissing turnShape angleLine polygonAngle mulCipher barDeep ruleTable '
         + 'divRemainder fracBasic decCalc angleBasic numCard foldAngle bignumPlace tileMissing '
         + 'turnShape polygonAngle mulCipher barDeep ruleTable fracBasic decCalc angleBasic numCard ',
-      '12': 'fracBasic decCalc triangleProp quadProp barDeep ruleTable turnShape polygonAngle mulCipher '
-        + 'divRemainder bignumPlace foldAngle fracBasic decCalc triangleProp quadProp barDeep ruleTable '
-        + 'turnShape mulCipher bignumPlace fracBasic decCalc triangleProp quadProp '
+      /* 초4 12월은 잠수네 심화 시험지(2회분 50문항)의 발상으로 새로 짠 사고력 25유형을
+         한 번씩만 쓴다 (assets/exam-g4-think.js). 기본 연산·같은 유형 반복 없음. */
+      '12': 'g4digitCondition g4promiseOp g4sameQuotient g4reverseCalc g4calendarBlock '
+        + 'g4clockAngle g4digitalRead g4triangleExterior g4quadProp g4stripOverlap '
+        + 'g4matchPattern g4cardMultiple g4fracCard g4decMultiple g4barReverse '
+        + 'g4mulCipher g4triangleCount g4turnShape g4polygonDiag g4lineGraph '
+        + 'g4logicOrder g4matchCount g4coinCount g4unitDigit g4excessDeficit '
     },
     /* ---------------- 초5 ---------------- */
     5: {
@@ -124,6 +128,7 @@
 
   function toShort(p, T, textOf) {
     if (p.type !== 'mc' || !p.choices) return p;
+    if (p.meta && p.meta.noShort) return p;   // 문장 보기 문제는 단답형으로 바꾸지 않는다
     var val = p.choices[p.ans];
     if (val && val.svg) return p;               // 그림 답은 객관식으로 둔다
     var txt = textOf(val);
@@ -174,11 +179,14 @@
     Object.keys(PLANS[g]).forEach(function (m) {
       var label = GRADE_LABEL[grade] + ' · ' + MONTH_LABEL[m];
       var title = label + ' 심화·경시 테스트';
+      var note = (grade === 4 && m === '12')
+        ? '사고력 확장 25유형'
+        : MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점';
       MathGen.register({
         id: 'exam-' + grade + '-' + m,
         tab: 'exam', grade: String(grade), month: m,
         label: title,
-        subtitle: MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점',
+        subtitle: note,
         title: title,
         gradeLabel: GRADE_LABEL[grade],
         monthLabel: MONTH_LABEL[m],

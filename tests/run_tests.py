@@ -35,7 +35,8 @@ def check(cond, msg):
 def load_ctx():
     ctx = quickjs.Context()
     for name in ("qr.js", "generators.js", "renderer.js", "figures.js", "exam-core.js",
-                 "exam-low.js", "exam-high.js", "exam-sets.js", "records.js", "solve.js"):
+                 "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-sets.js",
+                 "records.js", "solve.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
         for mod in ("QR", "MathGen", "Render", "Records", "Solve", "Fig", "Exam"):
             src = src.replace("if (typeof module !== 'undefined') module.exports = %s;" % mod, "")
@@ -1302,7 +1303,7 @@ def test_wiring():
     check("assets/records.js" in html, "index.html 에 records.js 가 없음")
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
-    check("math-practice-v8" in sw, "sw.js 캐시 버전이 v8 이 아님")
+    check("math-practice-v9" in sw, "sw.js 캐시 버전이 v9 가 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
@@ -1312,7 +1313,7 @@ def test_wiring():
 
     # ---------- 심화·경시 탭 연결 ----------
     for name in ("assets/figures.js", "assets/exam-core.js", "assets/exam-low.js",
-                 "assets/exam-high.js", "assets/exam-sets.js"):
+                 "assets/exam-high.js", "assets/exam-g4-think.js", "assets/exam-sets.js"):
         check(name in html, "index.html 에 %s 가 없음" % name)
         check(("'./%s'" % name) in sw, "sw.js 캐시 목록에 %s 가 없음" % name)
         check(html.find(name) < html.find("assets/app.js"), "%s 가 app.js 보다 뒤에 있음" % name)

@@ -217,6 +217,7 @@ button, select, input { font-family: inherit; font-size: inherit; color: inherit
 .bk { display: inline-block; min-width: 2.6em; border-bottom: 1px solid currentColor; height: 1em;
   vertical-align: -.12em; margin: 0 .18em; }
 .bk.w { min-width: 4.6em; }
+.bk.dig { min-width: 1.15em; margin: 0 .12em; }
 .bk.long { min-width: 7em; }
 
 /* 세로셈 */
@@ -788,7 +789,7 @@ table.sv-review td.blank b:before { content: '·'; color: #b6bac0; margin-right:
 
 /* ---- 도형 그림 (figures.js 의 fg-* 클래스) ---- */
 .fig { max-width: 100%; height: auto; display: block; }
-.fig:not(.fig-tiles):not(.fig-motif):not(.fig-turn) { height: 132px; width: auto; }
+.fig:not(.fig-tiles):not(.fig-motif):not(.fig-turn):not(.fig-digital):not(.fig-cards):not(.fig-fcards):not(.fig-cipher):not(.fig-strips):not(.fig-cal):not(.fig-line):not(.fig-bar):not(.fig-trigrid):not(.fig-match) { height: 132px; width: auto; }
 .fig-tiles { height: 118px; width: auto; }
 .fig-motif { height: 56px; width: auto; }
 .fig-turn { height: 88px; width: auto; }
@@ -817,6 +818,24 @@ table.sv-review td.blank b:before { content: '·'; color: #b6bac0; margin-right:
 .fg-seg.alt { fill: #e8d3b0; }
 .fg-die { fill: #fdfaf3; stroke: #2b2d33; stroke-width: 1.2; }
 .fg-pip { fill: #2b2d33; }
+/* 초4 12월 사고력 확장(exam-g4-think.js) 그림 */
+.fg-seg7 { fill: #2b2d33; }
+.fg-cipher { font-size: 12px; font-weight: 700; fill: #2b2d33; }
+.fg-rule { stroke: #2b2d33; stroke-width: 1.1; fill: none; }
+.fg-rule2 { stroke: #2b2d33; stroke-width: 1; fill: none; }
+.fg-dashbox { fill: none; stroke: #9aa0a8; stroke-width: 1; stroke-dasharray: 4 3; }
+.fg-strip { fill: #dfe9f6; stroke: #2b2d33; stroke-width: 1; }
+.fg-overlap { fill: #f6d9a0; stroke: #b58a3c; stroke-width: .8; }
+.fg-card { fill: #fff; stroke: #b8c6d8; stroke-width: 1.4; }
+.fg-cardnum { font-size: 14px; font-weight: 800; fill: #2b2d33; }
+.fg-line2 { fill: none; stroke: #2b2d33; stroke-width: 1.3; }
+.fg-dot2 { fill: #2b2d33; }
+.fig-cal, .fig-line, .fig-bar { height: 150px; width: auto; }
+.fig-cards, .fig-fcards { height: 74px; width: auto; }
+.fig-digital { height: 64px; width: auto; }
+.fig-cipher { height: 116px; width: auto; }
+.fig-strips { height: 116px; width: auto; }
+.fig-trigrid, .fig-match, .fig-quad, .fig-tri { height: 124px; width: auto; }
 
 @media print {
   .exam-intro, .exam-lead, .exam-open { display: none; }
@@ -831,6 +850,17 @@ table.sv-review td.blank b:before { content: '·'; color: #b6bac0; margin-right:
   .ex-figs svg.fig, .ex-figs svg.fig:not(.fig-tiles) { height: 26mm; }
   .ex-figs svg.fig-tiles { height: 24mm; }
   .ex-figs svg.fig-turn { height: 20mm; }
+  /* 초4 12월 사고력 확장 그림은 인쇄에서 크기를 따로 잡는다 */
+  .ex-figs svg.fig.fig-digital { height: 12mm; }
+  .ex-figs svg.fig.fig-cards, .ex-figs svg.fig.fig-fcards { height: 16mm; }
+  .ex-figs svg.fig.fig-cipher { height: 23mm; }
+  .ex-figs svg.fig.fig-strips { height: 21mm; }
+  .ex-figs svg.fig.fig-cal { height: 33mm; }
+  .ex-figs svg.fig.fig-bar, .ex-figs svg.fig.fig-line { height: 38mm; }
+  .ex-figs svg.fig.fig-trigrid { height: 26mm; }
+  .ex-figs svg.fig.fig-quad, .ex-figs svg.fig.fig-tri { height: 23mm; }
+  .ex-figs svg.fig.fig-match { height: 14mm; }
+  .ex-figs svg.clock { height: 20mm; max-width: 20mm; }
   .ex-choices { gap: 1.5mm 8mm; font-size: 9.5pt; }
   .ex-choice svg.fig, .ex-choice svg.fig-motif { height: 13mm; }
   .ex-line { margin-top: 2mm; font-size: 9pt; }
