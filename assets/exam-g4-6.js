@@ -339,7 +339,7 @@
       if (Math.hypot(cx - (A[0] + nx), cy - (A[1] + ny)) > Math.hypot(cx - A[0], cy - A[1])) {
         nx = -nx; ny = -ny;
       }
-      var h = len * 0.34 * tanT;
+      var h = len * 0.24;
       var inset = h / tanT;
       var q1 = [A[0] + nx * h + ux * inset, A[1] + ny * h + uy * inset];
       var q2 = [B[0] + nx * h - ux * inset, B[1] + ny * h - uy * inset];
@@ -614,7 +614,23 @@
     var num = list[list.length - 1];
     var stem = ['0부터 9까지의 수 카드 중에서 서로 다른 5장을 골라 한 번씩만 사용하여 다섯 자리 수를 만들었습니다. 이 수를 시계 방향으로 180°만큼 돌렸더니 처음 수보다 ' +
       comma(target) + '만큼 작은 수가 되었습니다. 처음 수가 될 수 있는 수 중에서 가장 큰 수를 구하시오. (0은 맨 앞에 올 수 없고, 돌린 수도 다섯 자리 수입니다.)'];
-    var wrongs = [list[0], list[1] >= num ? num - 9 : list[1], num - 18, num + 24, num - 100];
+    /* 헷갈릴 만한 오답: 같은 조건의 다른 수 + 한 자리만 바꾼 수 */
+    var wrongs = [];
+    list.forEach(function (v) { if (v !== num && wrongs.indexOf(v) < 0) wrongs.push(v); });
+    var ds = String(num).split('');
+    for (var i = 0; i < 5; i++) {
+      for (var k = 0; k < S.length; k++) {
+        var nd = ds.slice(); nd[i] = S[k];
+        var s2 = nd.join('');
+        if (s2 === String(num) || s2.charAt(0) === '0' || s2.charAt(4) === '0') continue;
+        var uq2 = {};
+        nd.forEach(function (c) { uq2[c] = 1; });
+        if (Object.keys(uq2).length < 5) continue;
+        var v2 = Number(s2);
+        if (wrongs.indexOf(v2) < 0) wrongs.push(v2);
+      }
+    }
+    wrongs = wrongs.slice(0, 6);
     return mcNum(rng, stem, fig(cards0to9()), num, '', wrongs,
       '180° 돌리면 숫자의 차례가 거꾸로 되고 6은 9로, 9는 6으로 바뀝니다. 돌렸을 때 ' + comma(target) +
       '만큼 작아지는 수는 ' + list.slice(0, 5).join(', ') + (list.length > 5 ? ' …' : '') +
@@ -679,8 +695,8 @@
     var k = Math.min(4, n - 1);
     var stem = ['모양과 크기가 같은 사다리꼴을 겹치지 않게 이어 붙여 빨간색 선을 변으로 하는 정다각형을 만들었습니다. 사다리꼴의 한 각의 크기가 ' +
       t + '°일 때, 이 정다각형은 몇 각형입니까?'];
-    return mcNum(rng, stem, fig(trapezoidChain(n, t, k)), n, '각형',
-      [n + 2, n - 2, 360 / t, Math.round(180 / (180 - 2 * t))],
+    var ws = [n + 2, n - 2, n + 5, n - 5, n + 4].filter(function (v) { return v > 2 && v !== n; });
+    return mcNum(rng, stem, fig(trapezoidChain(n, t, k)), n, '각형', ws,
       '빨간색 선이 만나는 꼭짓점마다 사다리꼴의 각이 두 개씩 모이므로 정다각형의 한 내각은 ' +
       t + ' × 2 = ' + (2 * t) + '°입니다. 정다각형의 한 내각이 ' + (2 * t) + '°이면 (한 외각) = 180 − ' +
       (2 * t) + ' = ' + (180 - 2 * t) + '°이므로 ' + (180 - 2 * t) + ' × □ = 360에서 □ = ' + n + '입니다.',
@@ -879,8 +895,9 @@
     var tot = 0;
     found.terms.forEach(function (t) { tot += t === '□' ? found.num : t; });
     var stem = ['수진이는 다음 식을 그대로 보고 계산했고, 정현이는 다음 식을 시계 방향으로 180°만큼 돌려 놓고 보고 계산했는데 두 사람이 계산한 값이 같았습니다. 수진이가 본 □ 안에 알맞은 두 자리 수를 구하시오.'];
-    return mcNum(rng, stem, fig(digitalExpr(chars)), found.num, '',
-      [found.num + 11, found.num - 11, found.num + 1, found.num - 1],
+    var w13 = POOL.filter(function (v) { return v !== found.num && rotNum(v) !== null; });
+    w13 = rng.shuffle(w13).slice(0, 6);
+    return mcNum(rng, stem, fig(digitalExpr(chars)), found.num, '', w13,
       '180° 돌리면 수의 차례가 거꾸로 되고 6은 9로, 9는 6으로 바뀝니다. □ = ' + found.num +
       '일 때 두 식의 값은 모두 ' + tot + '로 같습니다.',
       { num: found.num, terms: found.terms, total: tot });
