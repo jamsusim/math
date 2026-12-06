@@ -36,9 +36,9 @@ def load_ctx():
     ctx = quickjs.Context()
     for name in ("qr.js", "generators.js", "renderer.js", "figures.js", "exam-core.js",
                  "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-sets.js",
-                 "records.js", "solve.js"):
+                 "records.js", "sync.js", "solve.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
-        for mod in ("QR", "MathGen", "Render", "Records", "Solve", "Fig", "Exam"):
+        for mod in ("QR", "MathGen", "Render", "Records", "Sync", "Solve", "Fig", "Exam"):
             src = src.replace("if (typeof module !== 'undefined') module.exports = %s;" % mod, "")
         ctx.eval(src)
     return ctx
@@ -1108,6 +1108,111 @@ def test_records(ctx):
     check(none == "", "값이 없는데 그래프를 그렸음")
 
 
+# ---------------------------------------------------------------- 회차별 그래프 · 기기 간 동기화
+def test_round_sync(ctx):
+    # ---------- 같은 날 여러 판 → 판마다 점 ----------
+    raw = [
+        {"date": "2026-12-06", "ts": "2026-12-06T09:00:00", "typeId": "g10-add", "kind": "grid10",
+         "sets": 1, "total": 100, "correct": 92, "timeSec": 140},
+        {"date": "2026-12-06", "ts": "2026-12-06T09:05:00", "typeId": "g10-add", "kind": "grid10",
+         "sets": 1, "total": 100, "correct": 96, "timeSec": 128},
+        {"date": "2026-12-06", "ts": "2026-12-06T09:10:00", "typeId": "g10-add", "kind": "grid10",
+         "sets": 1, "total": 100, "correct": 100, "timeSec": 115},
+        {"date": "2026-12-07", "ts": "2026-12-07T09:00:00", "typeId": "g10-mul", "kind": "grid10",
+         "sets": 1, "total": 100, "correct": 90, "timeSec": 150},
+        {"date": "2026-12-07", "ts": "2026-12-07T09:08:00", "typeId": "g10-mul", "kind": "grid10",
+         "sets": 1, "total": 100, "correct": 95, "timeSec": 133},
+    ]
+    items = _migrate(ctx, raw)["items"]
+    grid = _j(ctx, "Records.filter(%s,{mode:'grid'})" % json.dumps(items, ensure_ascii=False))
+    rs = _j(ctx, "Records.roundSeries(%s,{})" % json.dumps(grid, ensure_ascii=False))
+    check(len(rs) == 5, "회차별 점이 5개가 아님 (%d)" % len(rs))
+    check([p["timeSec"] for p in rs] == [140, 128, 115, 150, 133], "회차별 시간 순서 오류 %s" % [p["timeSec"] for p in rs])
+    check([p["label"] for p in rs] == ["12/6", "", "", "12/7", ""], "회차별 날짜 라벨 오류 %s" % [p["label"] for p in rs])
+    check([p["newDay"] for p in rs] == [True, False, False, True, False], "난이도 구분 오류")
+    check(abs(rs[0]["errorRate"] - 8) < 1e-9 and abs(rs[2]["errorRate"]) < 1e-9, "회차별 오답률 오류")
+    check(_j(ctx, "Records.dayCount(%s)" % json.dumps(grid, ensure_ascii=False)) == 2, "푼 날 수 오류")
+
+    # 필터가 회차 그래프에도 그대로 적용되는지
+    plus = _j(ctx, "Records.filter(%s,{mode:'grid',op:'+'})" % json.dumps(items, ensure_ascii=False))
+    plus_rs = _j(ctx, "Records.roundSeries(%s,{})" % json.dumps(plus, ensure_ascii=False))
+    check(len(plus_rs) == 3 and all(p["label"] != "" for p in plus_rs[:1]), "덧셈만 보기 회차 오류 (%d)" % len(plus_rs))
+    recent = _j(ctx, "Records.filter(%s,{mode:'grid',op:'all',days:1,today:'2026-12-07'})" % json.dumps(items, ensure_ascii=False))
+    recent_rs = _j(ctx, "Records.roundSeries(%s,{})" % json.dumps(recent, ensure_ascii=False))
+    check(len(recent_rs) == 2 and recent_rs[0]["label"] == "12/7", "기간(7일·30일) 필터 회차 오류")
+    lim = _j(ctx, "Records.roundSeries(%s,{limit:2})" % json.dumps(grid, ensure_ascii=False))
+    check(len(lim) == 2 and lim[0]["timeSec"] == 150 and lim[0]["label"] == "12/7", "회차 개수 제한·라벨 오류")
+
+    # ---------- 그래프: 같은 날 점 3개가 선으로 이어지고 날짜는 한 번만 ----------
+    svg = ctx.eval("Records.svgChart({points:%s,target:120,kind:'time'})" %
+                   json.dumps([{"label": p["label"], "value": p["timeSec"]} for p in rs]))
+    check(svg.count("<circle") == 5, "회차 그래프 점 개수 오류 (%d)" % svg.count("<circle"))
+    check("<polyline" in svg and "ch-line" in svg, "회차 그래프에 꺾은선이 없음")
+    check(svg.count("12/6") == 1 and svg.count("12/7") == 1, "날짜 라벨이 겹쳐 여러 번 나옴")
+    check("2:20" in svg and "2:08" in svg and "2:30" in svg and "2:13" in svg, "회차 값 라벨 오류")
+    check(svg.count("ch-dayline") == 1, "날이 바뀌는 세로선 오류 (%d)" % svg.count("ch-dayline"))
+    check("NaN" not in svg and "undefined" not in svg, "회차 그래프에 NaN/undefined")
+
+    # 점이 아주 많아도 라벨이 터지지 않는지 (30일 × 3판)
+    many = []
+    for d in range(1, 25):
+        for k in range(3):
+            many.append({"label": ("12/%d" % d) if k == 0 else "", "value": 150 - d * 2 - k})
+    many_svg = ctx.eval("Records.svgChart({points:%s,target:120,kind:'time'})" % json.dumps(many))
+    check(many_svg.count("<circle") == 72, "많은 회차 점 개수 오류 (%d)" % many_svg.count("<circle"))
+    check(many_svg.count("ch-xtick") <= 7, "많을 때 날짜 라벨이 너무 많음 (%d)" % many_svg.count("ch-xtick"))
+    check(many_svg.count("<text") < 60, "많을 때 글자가 너무 많음")
+    check("NaN" not in many_svg, "많은 회차 그래프에 NaN")
+
+    # ---------- 기록 합치기 (id 기준 중복 제거 · 지운 기록 반영) ----------
+    local = [
+        {"id": "a", "date": "2026-12-06", "ts": "2026-12-06T09:00:00", "timeSec": 140},
+        {"id": "b", "date": "2026-12-06", "ts": "2026-12-06T09:05:00", "timeSec": None},
+    ]
+    remote = [
+        {"id": "b", "date": "2026-12-06", "ts": "2026-12-06T09:05:00", "timeSec": 128},
+        {"id": "c", "date": "2026-12-07", "ts": "2026-12-07T09:00:00", "timeSec": 115},
+    ]
+    merged = _j(ctx, "Sync.mergeRecords(%s,%s,[])" % (json.dumps(local), json.dumps(remote)))
+    check([r["id"] for r in merged] == ["a", "b", "c"], "기록 병합·중복 제거 오류 %s" % [r["id"] for r in merged])
+    check(merged[1]["timeSec"] == 128, "같은 판의 빈 시간을 채우지 않음")
+    again = _j(ctx, "Sync.mergeRecords(%s,%s,[])" % (json.dumps(merged), json.dumps(remote)))
+    check(len(again) == 3, "두 번 합쳐도 늘어나지 않아야 함 (%d)" % len(again))
+    withdel = _j(ctx, "Sync.mergeRecords(%s,%s,['b'])" % (json.dumps(merged), json.dumps(remote)))
+    check([r["id"] for r in withdel] == ["a", "c"], "지운 기록이 되살아남 %s" % [r["id"] for r in withdel])
+    check(_j(ctx, "Sync.mergeRecords([],%s,[]).length" % json.dumps(remote)) == 2, "빈 기기에서 불러오기 오류")
+    check(_j(ctx, "Sync.mergeRecords(%s,[],[]).length" % json.dumps(local)) == 2, "빈 시트에서 기기 기록 유지 오류")
+
+    # ---------- 주소·암호·요청 만들기 ----------
+    u1 = _j(ctx, "Sync.normalizeUrl('  https://script.google.com/macros/s/AKfy/exec  ')")
+    check(u1 == "https://script.google.com/macros/s/AKfy/exec", "주소 정리 오류: %s" % u1)
+    u2 = _j(ctx, "Sync.normalizeUrl('https://script.google.com/macros/s/AKfy/dev')")
+    check(u2.endswith("/exec"), "dev 주소를 exec 로 바꾸지 못함: %s" % u2)
+    u3 = _j(ctx, "Sync.normalizeUrl('https://script.google.com/macros/s/AKfy/exec?x=1')")
+    check(u3 == "https://script.google.com/macros/s/AKfy/exec", "주소 뒤 물음표를 떼지 못함: %s" % u3)
+    p1 = _j(ctx, "Sync.parseSyncParams('?sync=https%3A%2F%2Fscript.google.com%2Fmacros%2Fs%2FAKfy%2Fexec&pin=4788','')")
+    check(p1 and p1["url"] == "https://script.google.com/macros/s/AKfy/exec" and p1["pin"] == "4788", "원클릭 링크 해석 오류")
+    p2 = _j(ctx, "Sync.parseSyncParams('','#sync=https%3A%2F%2Fscript.google.com%2Fmacros%2Fs%2FAKfy%2Fexec&pin=4788')")
+    check(p2 and p2["pin"] == "4788", "해시 원클릭 링크 해석 오류")
+    check(_j(ctx, "Sync.parseSyncParams('?pin=4788','')") is None, "암호만 있으면 연결 링크로 보면 안 됨")
+    check(_j(ctx, "Sync.parseSyncParams('','')") is None, "빈 주소에서 링크가 생김")
+    check(_j(ctx, "Sync.parseSyncParams('?tab=exam','') ") is None, "관계없는 파라미터를 연결로 봄")
+    body = json.loads(ctx.eval("Sync.buildUpsertBody('4788',%s,['x'],'2026-12-06T10:00:00.000Z')" %
+                              json.dumps(remote)))
+    check(body["action"] == "upsert" and body["pin"] == "4788", "올리기 요청 형식 오류")
+    check(len(body["items"]) == 2 and body["deleted"] == ["x"], "올리기 요청 내용 오류")
+    check(body["updatedAt"] == "2026-12-06T10:00:00.000Z", "올리기 시각 오류")
+    pull_url = ctx.eval("Sync.buildPullUrl('https://script.google.com/macros/s/AKfy/exec','4788')")
+    check("action=pull" in pull_url and "pin=4788" in pull_url, "받기 주소 오류: %s" % pull_url)
+    ok_js = json.dumps("{\"ok\": true}")
+    check(json.loads(ctx.eval("JSON.stringify(Sync.parseJson(%s))" % ok_js))["ok"] is True, "JSON 읽기 오류")
+    check(ctx.eval("Sync.parseJson('<html>로그인</html>')") is None, "HTML 을 JSON 으로 읽음")
+    check("동기화 암호" in ctx.eval("Sync.errorText('pin','')"), "암호 오류 안내 문구 없음")
+
+
+# ---------------------------------------------------------------- 회차별 그래프 · 기기 간 동기화 끝
+
+
 # ---------------------------------------------------------------- 10×10 바로 풀기
 def test_solver(ctx):
     def j(expr):
@@ -1303,13 +1408,24 @@ def test_wiring():
     check("assets/records.js" in html, "index.html 에 records.js 가 없음")
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
-    check("math-practice-v9" in sw, "sw.js 캐시 버전이 v9 가 아님")
+    check("'./assets/sync.js'" in sw, "sw.js 캐시 목록에 sync.js 가 없음")
+    check("math-practice-v10" in sw, "sw.js 캐시 버전이 v10 이 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
     for key in ("mathPractice.records.v2", "openRecords", "weakUnits", "svgChart", "recTypeSel"):
         check(key in app, "app.js 에 %s 가 없음" % key)
     check("newSheet" in app and "buildSheets" in app, "기존 기능이 사라짐")
+
+    # ---------- 회차별 그래프·기기 동기화 연결 ----------
+    check("assets/sync.js" in html, "index.html 에 sync.js 가 없음")
+    check(html.find("assets/sync.js") < html.find("assets/app.js"), "sync.js 가 app.js 보다 뒤에 있음")
+    for key in ("roundSeries", "syncBarHTML", "syncSettingsHTML", "runSync", "scheduleSync",
+                "maybePull", "connectSync", "importBackup"):
+        check(key in app, "app.js 에 %s 가 없음" % key)
+    check("Records.daySeries" not in app, "app.js 가 아직 날짜 평균(daySeries) 그래프를 씀")
+    check("data-op" in app and "data-period" in app, "회차 그래프에 연산·기간 필터가 없음")
+    check('id="syncBadge"' in app or "syncBadge" in app, "동기화 상태 배지가 없음")
 
     # ---------- 심화·경시 탭 연결 ----------
     for name in ("assets/figures.js", "assets/exam-core.js", "assets/exam-low.js",
@@ -1335,6 +1451,146 @@ def test_wiring():
         check(key in html or key in open(os.path.join(ROOT, "assets", "solver.js"), encoding="utf-8").read(),
               "solver 화면에 %s 가 없음" % key)
     check("btnSolve" in app, "app.js 가 바로 풀기 버튼을 쓰지 않음")
+
+
+# ---------------------------------------------------------------- 앱스 스크립트(시트 동기화 코드) 시험
+GS_MOCK = r"""
+var __props = {};
+var __store = { sheets: [], seq: 0 };
+function __makeSheet(name) {
+  var sh = { name: name, rows: [], frozen: 0 };
+  sh.clearContents = function () { sh.rows = []; };
+  sh.getLastRow = function () { var n = 0; for (var i = 0; i < sh.rows.length; i++) { if (sh.rows[i] && sh.rows[i].length) n = i + 1; } return n; };
+  sh.setFrozenRows = function (n) { sh.frozen = n; };
+  sh.getRange = function (r, c, nr, nc) {
+    return {
+      setValues: function (vals) {
+        for (var i = 0; i < vals.length; i++) {
+          var ri = r - 1 + i;
+          if (!sh.rows[ri]) sh.rows[ri] = [];
+          for (var j = 0; j < vals[i].length; j++) sh.rows[ri][c - 1 + j] = vals[i][j];
+        }
+      },
+      getValues: function () {
+        var out = [];
+        for (var i = 0; i < nr; i++) {
+          var row = sh.rows[r - 1 + i] || [];
+          var line = [];
+          for (var j = 0; j < nc; j++) line.push(row[c - 1 + j] === undefined ? '' : row[c - 1 + j]);
+          out.push(line);
+        }
+        return out;
+      }
+    };
+  };
+  __store.sheets.push(sh);
+  return sh;
+}
+function __ssObj(name) {
+  var ss = { name: name, getId: function () { return 'MOCK-ID'; } };
+  ss.getSheetByName = function (n) {
+    for (var i = 0; i < __store.sheets.length; i++) if (__store.sheets[i].name === n) return __store.sheets[i];
+    return null;
+  };
+  ss.insertSheet = function (n) { return __makeSheet(n); };
+  return ss;
+}
+var __ss = __ssObj('연산 연습장 기록');
+var SpreadsheetApp = {
+  getActiveSpreadsheet: function () { return __ss; },
+  create: function (n) { __ss = __ssObj(n); return __ss; },
+  openById: function () { return __ss; }
+};
+var ContentService = {
+  MimeType: { JSON: 'json', JAVASCRIPT: 'js' },
+  createTextOutput: function (text) {
+    return { text: text, mime: '', setMimeType: function (m) { this.mime = m; return this; } };
+  }
+};
+var LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, releaseLock: function () { } }; } };
+var PropertiesService = {
+  getScriptProperties: function () {
+    return { getProperty: function (k) { return __props[k] === undefined ? null : __props[k]; },
+             setProperty: function (k, v) { __props[k] = v; } };
+  }
+};
+var Logger = { log: function () { } };
+"""
+
+
+def test_apps_script():
+    """도연 님이 시트에 붙여 넣을 apps-script/math-sync.gs 를 가짜 구글 환경에서 그대로 돌려 본다."""
+    gs_path = os.path.join(ROOT, "apps-script", "math-sync.gs")
+    check(os.path.exists(gs_path), "apps-script/math-sync.gs 가 없음")
+    if not os.path.exists(gs_path):
+        return
+    src = open(gs_path, encoding="utf-8").read()
+    check("SYNC_PIN = '4788'" in src, "앱스 스크립트 기본 암호가 4788 이 아님")
+    check("function doGet" in src and "function doPost" in src, "doGet/doPost 가 없음")
+
+    ctx = quickjs.Context()
+    ctx.eval(GS_MOCK)
+    ctx.eval(src)
+
+    def call(body):
+        return json.loads(ctx.eval("JSON.stringify((function(){" + body + "})())"))
+
+    # 연결 확인 · 암호 틀림 · 풀기
+    ping = call("var o=doGet({parameter:{action:'ping',pin:'4788'}}); return JSON.parse(o.text);")
+    check(ping["ok"] is True and ping["app"] == "math-practice-sync" and ping["count"] == 0, "ping 응답 오류")
+    bad = call("var o=doGet({parameter:{action:'ping',pin:'0000'}}); return JSON.parse(o.text);")
+    check(bad["ok"] is False and bad["code"] == "pin", "암호가 틀렸는데 막지 않음")
+    empty = call("var o=doGet({parameter:{action:'pull',pin:'4788'}}); return JSON.parse(o.text);")
+    check(empty["ok"] is True and empty["hasData"] is False and empty["items"] == [], "빈 시트 받기 오류")
+
+    items1 = [
+        {"id": "a", "date": "2026-12-06", "ts": "2026-12-06T09:00:00", "kind": "grid10", "op": "+",
+         "title": "초1~2 보충학습", "subtitle": "1) 10×10칸", "sheetNo": "261206-00001", "sets": 1,
+         "total": 100, "correct": 96, "wrong": 4, "timeSec": 141, "perSetSec": 141, "errorRate": 4},
+        {"id": "b", "date": "2026-12-06", "ts": "2026-12-06T09:10:00", "kind": "grid10", "op": "+",
+         "title": "초1~2 보충학습", "subtitle": "1) 10×10칸", "sheetNo": "261206-00002", "sets": 1,
+         "total": 100, "correct": 99, "wrong": 1, "timeSec": 128, "perSetSec": 128, "errorRate": 1}
+    ]
+    up = call("var b={action:'upsert',pin:'4788',items:%s}; return JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}).text);"
+              % json.dumps(items1, ensure_ascii=False))
+    check(up["ok"] is True and up["count"] == 2, "올리기 응답 오류 (%s)" % up.get("count"))
+    check([r["id"] for r in up["items"]] == ["a", "b"], "올린 기록이 그대로 돌아오지 않음")
+
+    # 다른 기기에서 한 건 더 + 한 건 지우기 → 합쳐져야 함
+    items2 = [{"id": "c", "date": "2026-12-07", "ts": "2026-12-07T09:00:00", "kind": "grid10", "op": "×",
+               "title": "초1~2 보충학습", "subtitle": "2) 10×10칸 곱셈", "sheetNo": "261207-00003", "sets": 1,
+               "total": 100, "correct": 90, "wrong": 10, "timeSec": 155, "perSetSec": 155, "errorRate": 10}]
+    up2 = call("var b={action:'upsert',pin:'4788',items:%s,deleted:['a']}; return JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}).text);"
+               % json.dumps(items2, ensure_ascii=False))
+    check(up2["count"] == 2, "합친 결과가 2건이 아님 (%s)" % up2["count"])
+    check([r["id"] for r in up2["items"]] == ["b", "c"], "지운 기록이 사라지지 않음 %s" % [r["id"] for r in up2["items"]])
+
+    # 다시 받기 · JSONP 응답
+    pull = call("var o=doGet({parameter:{action:'pull',pin:'4788'}}); return JSON.parse(o.text);")
+    check(pull["ok"] is True and pull["hasData"] is True and pull["count"] == 2, "올린 뒤 받기 오류")
+    check(pull["deleted"] == ["a"], "지운 기록 표시가 저장되지 않음 %s" % pull["deleted"])
+    check(pull["items"][0]["timeSec"] == 128, "시트에 저장된 값 오류")
+    js = ctx.eval("doGet({parameter:{action:'pull',pin:'4788',callback:'__cb1'}}).text")
+    check(js.startswith("__cb1(") and js.rstrip().endswith(");"), "JSONP 응답 형식 오류")
+    check(json.loads(js[len("__cb1("):-2])["count"] == 2, "JSONP 내용 오류")
+
+    # 사람이 읽는 표와 원본 백업 탭
+    rows = json.loads(ctx.eval("JSON.stringify(__ss.getSheetByName('기록').rows)"))
+    check(rows and rows[0][0] == "기록ID", "'기록' 탭 머리글이 없음")
+    check(len(rows) == 3, "'기록' 탭 줄 수 오류 (%d)" % len(rows))
+    check("덧셈" in rows[2] and "곱셈" in rows[1], "연산 이름이 한글로 들어가지 않음")
+    state_rows = json.loads(ctx.eval("JSON.stringify(__ss.getSheetByName('_sync_state').rows)"))
+    check(state_rows[0][0] == "math-practice-sync" and len(state_rows) >= 2, "_sync_state 탭 오류")
+    check(str(state_rows[0][2]).isdigit(), "_sync_state 길이 칸 오류")
+
+    # 잘못된 요청은 조용히 막는다
+    nob = call("var o=doPost({postData:{contents:'not json'}}); return JSON.parse(o.text);")
+    check(nob["ok"] is False and nob["code"] == "body", "깨진 본문을 받아들임")
+    wrong = call("var b={action:'upsert',pin:'1111',items:[]}; return JSON.parse(doPost({postData:{contents:JSON.stringify(b)}}).text);")
+    check(wrong["ok"] is False and wrong["code"] == "pin", "암호 없이 쓰기를 허용함")
+
+
+# ---------------------------------------------------------------- 앱스 스크립트 끝
 
 
 # ---------------------------------------------------------------- 초6 ~ 중3 검사
@@ -1893,6 +2149,8 @@ def main():
     test_qr(ctx)
     test_render(ctx)
     test_records(ctx)
+    test_round_sync(ctx)
+    test_apps_script()
     test_solver(ctx)
     test_new_types(ctx)
     test_new_render(ctx)

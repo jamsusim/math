@@ -234,6 +234,44 @@ var Records = (function () {
     return out;
   }
 
+  /* 푼 판(회차)마다 점 하나 — 하루에 여러 판 풀어도 시간·오답률 변동이 선으로 이어져 보이게 한다.
+     같은 날 두 번째 점부터는 label 을 비워 두고(첫 점에만 '12/6'), 그래프가 날짜 라벨을 겹치지 않게 고른다. */
+  function roundSeries(items, opts) {
+    opts = opts || {};
+    var list = sortByTime((items || []).filter(function (r) { return !!r && !!r.date; }));
+    if (opts.limit && list.length > opts.limit) list = list.slice(-opts.limit);
+    var lastDate = '';
+    return list.map(function (r, i) {
+      var newDay = r.date !== lastDate;
+      lastDate = r.date;
+      return {
+        id: r.id || '',
+        date: r.date,
+        ts: r.ts || '',
+        index: i,
+        newDay: newDay,
+        label: newDay ? mdLabel(r.date) : '',
+        dateLabel: mdLabel(r.date),
+        count: 1,
+        correct: num(r.correct, 0),
+        total: num(r.total, 0),
+        errorRate: (r.errorRate === null || r.errorRate === undefined) ? errorRate(r.correct, r.total) : Number(r.errorRate),
+        timeSec: metricSec(r)
+      };
+    });
+  }
+
+  /* 푼 날 수 */
+  function dayCount(items) {
+    var seen = {}, n = 0;
+    (items || []).forEach(function (r) {
+      if (!r || !r.date) return;
+      if (seen[r.date]) return;
+      seen[r.date] = 1; n++;
+    });
+    return n;
+  }
+
   /* 단원(유형)별 요약 — 약한 단원을 찾는 데 쓴다 */
   function unitStats(items) {
     var by = {}, order = [];
@@ -431,6 +469,15 @@ var Records = (function () {
       h += '<line class="ch-target" x1="' + padL + '" y1="' + ty + '" x2="' + (W - padR) + '" y2="' + ty + '"/>';
     }
 
+    /* 날이 바뀌는 자리에 옅은 세로선 — 같은 날 여러 판이 한 묶음으로 보인다 */
+    if (pts.length <= 60) {
+      for (var d = 1; d < pts.length; d++) {
+        if (!pts[d].label) continue;
+        var dx = r1((X(d - 1) + X(d)) / 2);
+        h += '<line class="ch-dayline" x1="' + dx + '" y1="' + padT + '" x2="' + dx + '" y2="' + r1(padT + ih) + '"/>';
+      }
+    }
+
     /* 선 + 면 */
     var line = [], area = [];
     for (var j = 0; j < pts.length; j++) {
@@ -445,10 +492,11 @@ var Records = (function () {
       h += '<polygon class="ch-area" style="fill:' + color + '" points="' + area.join(' ') + '"/>';
       h += '<polyline class="ch-line" style="stroke:' + color + '" fill="none" points="' + line.join(' ') + '"/>';
     }
+    var dotR = pts.length === 1 ? 4 : (pts.length > 80 ? 1.6 : (pts.length > 40 ? 2.2 : (pts.length > 20 ? 2.6 : 3)));
     for (var k = 0; k < pts.length; k++) {
       if (pts[k].value === null) continue;
       h += '<circle class="ch-dot" style="fill:' + color + '" cx="' + r1(X(k)) + '" cy="' + r1(Y(pts[k].value)) + '" r="' +
-        (pts.length === 1 ? 4 : 3) + '"/>';
+        dotR + '"/>';
     }
 
     /* 값 표시: 점이 많으면 처음·마지막만, 양 끝은 축 숫자와 겹치지 않게 안쪽으로 붙인다 */
@@ -467,16 +515,29 @@ var Records = (function () {
     }
     h += '</g>';
 
-    /* 날짜 */
-    var every = pts.length <= 8 ? 1 : Math.ceil(pts.length / 8);
-    for (var n = 0; n < pts.length; n++) {
-      var isLast = n === pts.length - 1;
-      if (!isLast && n !== 0 && (n % every !== 0 || (pts.length - 1 - n) < every * 0.6)) continue;
-      var xAnchor = 'middle', xx = X(n);
-      if (pts.length > 1 && n === 0) { xAnchor = 'start'; xx = X(n) - 2; }
-      else if (isLast) { xAnchor = 'end'; xx = W - padR; }
+    /* 날짜 — 이름이 있는 점(그날 첫 판)만 골라 서로 겹치지 않게 띄엄띄엄 그린다 */
+    var marks = [];
+    for (var n = 0; n < pts.length; n++) if (pts[n].label) marks.push(n);
+    if (!marks.length) return h + '</svg>';
+    var spacing = pts.length > 1 ? iw / (pts.length - 1) : iw;
+    var stride = Math.max(marks.length > 7 ? Math.ceil(marks.length / 6) : 1,
+      Math.ceil(28 / Math.max(spacing, 0.5)));
+    var picks = [];
+    for (var mi = 0; mi < marks.length; mi++) {
+      if (mi === 0 || mi === marks.length - 1 || mi % stride === 0) picks.push(mi);
+    }
+    /* 마지막 날짜 라벨과 붙어 버린 중간 라벨은 뺀다 */
+    while (picks.length > 2 && Math.abs(X(marks[picks[picks.length - 1]]) - X(marks[picks[picks.length - 2]])) < 26) {
+      picks.splice(picks.length - 2, 1);
+    }
+    for (var pi = 0; pi < picks.length; pi++) {
+      var idx = marks[picks[pi]];
+      var isFirst = pi === 0, isLastMark = pi === picks.length - 1;
+      var xAnchor = 'middle', xx = X(idx);
+      if (picks.length > 1 && isFirst) { xAnchor = 'start'; xx = X(idx) - 2; }
+      else if (picks.length > 1 && isLastMark) { xAnchor = 'end'; xx = X(idx) + 2; }
       h += '<text class="ch-xtick" x="' + r1(xx) + '" y="' + (H - 8) + '" text-anchor="' + xAnchor + '">' +
-        esc(pts[n].label) + '</text>';
+        esc(pts[idx].label) + '</text>';
     }
     return h + '</svg>';
   }
@@ -504,6 +565,8 @@ var Records = (function () {
     migrate: migrate,
     filter: filter,
     daySeries: daySeries,
+    roundSeries: roundSeries,
+    dayCount: dayCount,
     unitStats: unitStats,
     weakUnits: weakUnits,
     stats: stats,

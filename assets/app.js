@@ -69,7 +69,6 @@
   function saveRecords(items) {
     save(LS_REC2, { v: 2, items: items.slice(-500) });
   }
-
   /* ---------------- 메뉴 ---------------- */
   function menuOf(tab, filter) {
     return MathGen.menu.filter(function (m) {
@@ -490,6 +489,7 @@
     renderPanels();
     renderRecords();
     if ($('recOverlay').classList.contains('on')) renderRecView();
+    scheduleSync();
     return rec;
   }
 
@@ -632,6 +632,7 @@
     $('recOverlay').classList.add('on');
     document.body.style.overflow = 'hidden';
     $('recOverlay').scrollTop = 0;
+    maybePull();
   }
   function closeRecords() {
     recView.open = false;
@@ -644,7 +645,7 @@
     var seg = '<div class="seg">' +
       '<button type="button" data-seg="grid" class="' + (recView.tab === 'grid' ? 'on' : '') + '">10×10칸 2분</button>' +
       '<button type="button" data-seg="calc" class="' + (recView.tab === 'calc' ? 'on' : '') + '">연산·진단</button></div>';
-    $('recBody').innerHTML = seg + (recView.tab === 'grid' ? gridTabHTML(items) : calcTabHTML(items));
+    $('recBody').innerHTML = syncBarHTML() + seg + (recView.tab === 'grid' ? gridTabHTML(items) : calcTabHTML(items));
   }
 
   function gridTabHTML(items) {
@@ -654,7 +655,8 @@
     var today = Records.isoDate(new Date());
     var list = Records.filter(all, { op: recView.op, days: days, today: today });
     var st = Records.stats(list);
-    var series = Records.daySeries(list, { limit: days || 90 });
+    /* 하루에 여러 판 풀면 판마다 점 하나 (날짜 평균으로 뭉개지 않는다) */
+    var series = Records.roundSeries(list, { limit: 200 });
     var inTarget = 0;
     list.forEach(function (r) {
       var t = Records.metricSec(r);
@@ -689,22 +691,23 @@
       var goal = latest === null ? '목표 2:00' : (latest <= Records.TARGET_SEC
         ? '목표보다 ' + Records.fmtDur(Records.TARGET_SEC - latest) + ' 남음'
         : '목표보다 ' + Records.fmtDur(latest - Records.TARGET_SEC) + ' 느림');
-      h += '<p class="rec-note">' + Render.esc(rangeLabel) + ' · ' + series.length + '일 기록 · ' + st.n + '판 · 2분 안에 ' + inTarget + '판</p>';
+      h += '<p class="rec-note">' + Render.esc(rangeLabel) + ' · ' + Records.dayCount(list) + '일 · ' + series.length +
+        '판 · 2분 안에 ' + inTarget + '판</p>';
       h += '<div class="rec-sum">' +
         kpiCard('최근 판당', latest === null ? '—' : Records.fmtClock(latest), goal) +
         kpiCard('최고 기록', st.bestSec === null ? '—' : Records.fmtClock(st.bestSec), '목표 2:00') +
         kpiCard('오답률', Records.pctText(st.errorRate), st.n + '회 · ' + st.total + '칸') +
         '</div>';
-      h += '<h4 class="rec-h">판당 걸린 시간 <em>' + Render.esc(rangeLabel) + ' · 점선 = 2분 목표</em></h4>';
+      h += '<h4 class="rec-h">판당 걸린 시간 <em>점 하나 = 한 판 · 점선 = 2분 목표</em></h4>';
       h += Records.svgChart({
         points: series.map(function (d) { return { label: d.label, value: d.timeSec }; }),
         target: Records.TARGET_SEC, kind: 'time',
-        aria: '10×10칸 판당 걸린 시간 그래프 (' + rangeLabel + ')'
+        aria: '10×10칸 판당 걸린 시간 그래프 (' + rangeLabel + ', 푼 판마다)'
       }) || '<div class="rec-empty">시간을 넣은 기록이 아직 없어요.</div>';
-      h += '<h4 class="rec-h">오답률 <em>날짜별</em></h4>';
+      h += '<h4 class="rec-h">오답률 <em>점 하나 = 한 판 · 날짜는 그날 첫 점</em></h4>';
       h += Records.svgChart({
         points: series.map(function (d) { return { label: d.label, value: d.errorRate }; }),
-        kind: 'rate', aria: '10×10칸 오답률 그래프'
+        kind: 'rate', aria: '10×10칸 오답률 그래프 (푼 판마다)'
       }) || '';
     }
     h += '</div>';
@@ -758,7 +761,8 @@
     if (recView.typeId !== 'all' && !known) recView.typeId = 'all';
     var list = Records.filter(all, { typeId: recView.typeId });
     var st = Records.stats(list);
-    var series = Records.daySeries(list, { limit: 20 });
+    /* 연산·진단도 푼 회차마다 점 하나 */
+    var series = Records.roundSeries(list, { limit: 60 });
 
     var groups = {}, order = [];
     units.forEach(function (u) {
@@ -768,7 +772,7 @@
     });
     order.sort();
     var sel = '<select id="recTypeSel" aria-label="단원 고르기"><option value="all"' +
-      (recView.typeId === 'all' ? ' selected' : '') + '>전체 (날짜별 평균)</option>';
+      (recView.typeId === 'all' ? ' selected' : '') + '>전체 (푼 순서대로)</option>';
     order.forEach(function (k) {
       sel += '<optgroup label="' + Render.esc(SEM_LABEL[k] || gradeLabel(k) || k) + '">';
       groups[k].forEach(function (u) {
@@ -784,16 +788,16 @@
       kpiCard('최근 오답률', Records.pctText(st.errorRate), st.n + '회 · ' + st.total + '문항') +
       kpiCard('기록한 유형', units.length + '개', '전체 ' + all.length + '회') +
       '</div>';
-    h += '<h4 class="rec-h">오답률 추이 <em>' + (recView.typeId === 'all' ? '전체 날짜별 평균' : '선택한 단원') + '</em></h4>';
+    h += '<h4 class="rec-h">오답률 추이 <em>' + (recView.typeId === 'all' ? '점 하나 = 한 판' : '선택한 단원') + '</em></h4>';
     h += Records.svgChart({
       points: series.map(function (d) { return { label: d.label, value: d.errorRate }; }),
-      kind: 'rate', aria: '오답률 추이 그래프'
+      kind: 'rate', aria: '오답률 추이 그래프 (푼 회차마다)'
     });
     if (series.some(function (d) { return d.timeSec !== null; })) {
-      h += '<h4 class="rec-h">걸린 시간 <em>날짜별</em></h4>';
+      h += '<h4 class="rec-h">걸린 시간 <em>점 하나 = 한 판 · 날짜는 그날 첫 점</em></h4>';
       h += Records.svgChart({
         points: series.map(function (d) { return { label: d.label, value: d.timeSec }; }),
-        kind: 'time', aria: '걸린 시간 그래프'
+        kind: 'time', aria: '걸린 시간 그래프 (푼 회차마다)'
       });
     }
     h += '</div>';
@@ -837,9 +841,11 @@
     if (!window.confirm(r.date + ' · ' + Records.labelOf(r) + ' 기록을 지울까요?')) return;
     items.splice(idx, 1);
     saveRecords(items);
+    Sync.markDeleted(id);
     renderRecView();
     renderRecords();
     toast('기록을 지웠어요');
+    scheduleSync();
   }
 
   function saveManualRecord() {
@@ -899,6 +905,12 @@
     if (rep) { openTypeFromRecords(rep.getAttribute('data-repick')); return; }
     if (t.closest('#recAddToggle')) { recView.addOpen = !recView.addOpen; renderRecView(); return; }
     if (t.closest('#recAddSave')) { saveManualRecord(); return; }
+    if (t.closest('#syncBadge')) { syncState.open = !syncState.open; renderRecView(); return; }
+    if (t.closest('#syncConnect')) { connectSync(); return; }
+    if (t.closest('#syncNow')) { runSync(true); return; }
+    if (t.closest('#syncOff')) { disconnectSync(); return; }
+    if (t.closest('#syncExport')) { exportBackup(); return; }
+    if (t.closest('#syncImport')) { var f = $('syncFile'); if (f) f.click(); return; }
   }
 
   function onRecBodyChange(e) {
@@ -906,6 +918,216 @@
       recView.typeId = e.target.value;
       renderRecView();
     }
+    if (e.target && e.target.id === 'syncFile') {
+      importBackup(e.target.files && e.target.files[0]);
+    }
+  }
+
+  /* ---------------- 기기 동기화 (폰 ↔ 맥북·아이패드 · 구글 시트) ----------------
+     연결은 기기마다 딱 한 번. 그 뒤로는 저장할 때 올리고, 기록 화면을 열 때 받아온다. */
+  var syncState = { busy: false, status: '', lastError: '', lastSyncAt: '', timer: 0, open: false };
+
+  function syncCfg() { return Sync.cfg(); }
+
+  function fmtSyncTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function syncStatusText() {
+    var c = syncCfg();
+    if (!Sync.ready(c)) return '연결 안 됨';
+    if (syncState.busy) return '동기화 중…';
+    if (syncState.status === 'error') return syncState.lastError || '연결을 확인해 주세요';
+    var t = syncState.lastSyncAt || c.lastSyncAt;
+    return t ? '연결됨 · 마지막 ' + fmtSyncTime(t) : '연결됨';
+  }
+
+  function syncBarHTML() {
+    var c = syncCfg();
+    var ready = Sync.ready(c);
+    var cls = !ready ? 'off' : (syncState.busy ? 'busy' : (syncState.status === 'error' ? 'error' : 'on'));
+    var label = !ready ? '기기 동기화' : (syncState.busy ? '동기화 중…' : (syncState.status === 'error' ? '기기 동기화 · 오류' : '기기 동기화 · 연결됨'));
+    var when = !ready ? '폰·맥북 기록을 하나로' : syncStatusText();
+    return '<div class="sync-bar">' +
+      '<button type="button" class="sync-badge ' + cls + '" id="syncBadge">☁️ ' + Render.esc(label) + '</button>' +
+      '<span class="sync-when">' + Render.esc(when) + '</span></div>' +
+      (syncState.open ? syncSettingsHTML() : '');
+  }
+
+  function syncSettingsHTML() {
+    var c = syncCfg();
+    var ready = Sync.ready(c);
+    var h = '<div class="sync-card">';
+    if (!ready) {
+      h += '<p class="sync-lead">구글 시트에 <b>한 번만</b> 연결해 두면, 시온이가 <b>폰</b>에서 풀어도 어머님이 <b>맥북·아이패드</b>에서 봐도 기록이 하나로 모입니다.</p>' +
+        '<div class="gf-row"><label for="syncUrl">웹 앱 주소</label><input id="syncUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></div>' +
+        '<div class="gf-row"><label for="syncPin">동기화 암호</label><input id="syncPin" type="text" inputmode="numeric" autocomplete="off" placeholder="4788"></div>' +
+        '<p class="sync-hint">시트에 붙인 코드의 <b>SYNC_PIN</b> 값(4788)과 같게 적어 주세요. 주소는 <b>/exec</b>로 끝나야 합니다.</p>' +
+        '<button type="button" class="sync-primary" id="syncConnect">연결하고 지금 동기화</button>';
+    } else {
+      h += '<p class="sync-lead">' + Render.esc(syncStatusText()) + '<br><span class="sync-url">' + Render.esc(c.url) + '</span></p>' +
+        '<button type="button" class="sync-primary" id="syncNow">지금 동기화</button>' +
+        '<button type="button" class="sync-plain" id="syncOff">이 기기에서 연결 해제</button>';
+    }
+    h += '<div class="sync-row"><button type="button" class="sync-plain" id="syncExport">JSON 백업 내보내기</button>' +
+      '<button type="button" class="sync-plain" id="syncImport">JSON 백업 가져오기</button></div>' +
+      '<input type="file" id="syncFile" accept=".json,application/json" class="hidden">' +
+      '<p class="sync-hint">기록은 이 기기와 어머님 구글 시트에만 저장됩니다. 폰과 맥북은 같은 암호로 연결해 주세요.</p></div>';
+    return h;
+  }
+
+  function idSig(list) { return (list || []).map(function (r) { return r && r.id; }).join(','); }
+
+  function refreshRecordViews() {
+    renderRecords();
+    if (!$('recOverlay').classList.contains('on')) return;
+    var a = document.activeElement;
+    if (a && $('recBody').contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+    renderRecView();
+  }
+
+  function runSync(manual, okMsg) {
+    var c = syncCfg();
+    if (!Sync.ready(c)) {
+      if (manual) { syncState.open = true; renderRecView(); }
+      return;
+    }
+    if (syncState.busy) return;
+    syncState.busy = true;
+    syncState.status = '';
+    if (manual) renderRecView();
+
+    var local = loadRecords();
+    var mineDeleted = Sync.deletedIds();
+    Sync.post(c.url, Sync.buildUpsertBody(c.pin, local, mineDeleted))
+      .catch(function () { return { unreadable: true }; })
+      .then(function () { return Sync.pull(c.url, c.pin); })
+      .then(function (res) {
+        syncState.busy = false;
+        if (!res || !res.ok) {
+          syncState.status = 'error';
+          syncState.lastError = Sync.errorText(res && res.code, res && res.error);
+          if (manual) { renderRecView(); toast(syncState.lastError); }
+          return;
+        }
+        var deleted = Sync.mergeDeleted(mineDeleted, res.deleted || []);
+        var merged = Sync.mergeRecords(local, res.items || [], deleted);
+        var changed = idSig(merged) !== idSig(local) || JSON.stringify(merged) !== JSON.stringify(local);
+        var added = 0;
+        var have = {};
+        local.forEach(function (r) { have[r.id] = 1; });
+        merged.forEach(function (r) { if (!have[r.id]) added++; });
+        if (changed) { saveRecords(merged); refreshRecordViews(); }
+        var at = res.updatedAt || new Date().toISOString();
+        Sync.saveCfg({ url: c.url, pin: c.pin, auto: true, lastSyncAt: at });
+        syncState.status = 'ok';
+        syncState.lastSyncAt = at;
+        if (manual) {
+          if ($('recOverlay').classList.contains('on')) renderRecView();
+          toast(okMsg || (added > 0 ? '동기화했어요 · ' + added + '건 새로 받았어요' : '동기화했어요'));
+        }
+      })
+      .catch(function () {
+        syncState.busy = false;
+        syncState.status = 'error';
+        syncState.lastError = '구글 시트에 연결하지 못했어요';
+        if (manual) { renderRecView(); toast(syncState.lastError); }
+      });
+  }
+
+  function maybePull() {
+    var c = syncCfg();
+    if (!Sync.ready(c) || syncState.busy) return;
+    var last = syncState.lastSyncAt || c.lastSyncAt || '';
+    var t = last ? new Date(last).getTime() : 0;
+    if (t && (Date.now() - t) < 45000) return;
+    runSync(false);
+  }
+
+  function scheduleSync() {
+    if (!Sync.ready()) return;
+    if (syncState.timer) clearTimeout(syncState.timer);
+    syncState.timer = setTimeout(function () { syncState.timer = 0; runSync(false); }, 1200);
+  }
+
+  function connectSync() {
+    var urlEl = $('syncUrl'), pinEl = $('syncPin');
+    var url = Sync.normalizeUrl(urlEl ? urlEl.value : '');
+    var pin = String((pinEl && pinEl.value) || '').trim();
+    if (!/^https?:\/\//i.test(url)) {
+      toast('웹 앱 주소(…/exec)를 붙여 넣어 주세요');
+      if (urlEl) urlEl.focus();
+      return;
+    }
+    if (!pin) {
+      toast('동기화 암호(4788)를 적어 주세요');
+      if (pinEl) pinEl.focus();
+      return;
+    }
+    var old = syncCfg();
+    Sync.saveCfg({ url: url, pin: pin, auto: true, lastSyncAt: old.lastSyncAt || '' });
+    syncState.status = '';
+    syncState.lastError = '';
+    toast('연결을 확인하는 중…');
+    runSync(true, '기기 동기화가 연결됐어요!');
+  }
+
+  function disconnectSync() {
+    if (!window.confirm('이 기기에서 구글 시트 동기화를 끊을까요?\n시트에 저장된 기록은 그대로 남아 있어요.')) return;
+    Sync.clearCfg();
+    syncState.status = ''; syncState.lastError = ''; syncState.lastSyncAt = '';
+    renderRecView();
+    toast('이 기기에서 동기화를 끊었어요');
+  }
+
+  function exportBackup() {
+    var data = { app: 'math-practice', v: 2, exportedAt: new Date().toISOString(), items: loadRecords() };
+    var blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '연산기록_' + Records.isoDate(new Date()).replace(/-/g, '') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) { } }, 2000);
+    toast('JSON 백업 파일을 내려받았어요');
+  }
+
+  function importBackup(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data = null;
+      try { data = JSON.parse(String(reader.result || '')); } catch (e) { data = null; }
+      if (!data) { toast('JSON 파일을 읽지 못했어요'); return; }
+      var list = Object.prototype.toString.call(data) === '[object Array]' ? data : (data.items || []);
+      var incoming = Records.migrate(list).items;
+      if (!incoming.length) { toast('가져올 기록이 없어요'); return; }
+      var merged = Sync.mergeRecords(loadRecords(), incoming, Sync.deletedIds());
+      saveRecords(merged);
+      refreshRecordViews();
+      toast('기록 ' + merged.length + '건으로 합쳤어요');
+      scheduleSync();
+    };
+    reader.readAsText(file);
+  }
+
+  function stripSyncParams() {
+    try {
+      var q = new URLSearchParams(location.search || '');
+      ['sync', 'url', 'pin'].forEach(function (k) { q.delete(k); });
+      var h = String(location.hash || '').replace(/^#/, '');
+      var hq = h ? new URLSearchParams(h) : null;
+      if (hq && (hq.has('sync') || hq.has('url') || hq.has('pin'))) {
+        hq.delete('sync'); hq.delete('url'); hq.delete('pin');
+        h = hq.toString();
+      }
+      var qs = q.toString();
+      var out = location.pathname + (qs ? '?' + qs : '') + (h ? '#' + h : '');
+      history.replaceState(null, '', out);
+    } catch (e) { /* 구형 브라우저는 그냥 둔다 */ }
   }
 
   /* ---------------- 설정 저장/복원 ---------------- */
@@ -1124,6 +1346,17 @@
       var p = parseHash();
       if (p) openAnswer(p.typeId, p.sheetNo, p.count);
     });
+
+    /* 원클릭 연결 링크(?sync=…&pin=…)로 들어오면 바로 연결하고 주소를 깔끔하게 지운다 */
+    var link = Sync.parseSyncParams(location.search, location.hash);
+    if (link) {
+      Sync.saveCfg({ url: link.url, pin: link.pin, auto: true });
+      stripSyncParams();
+      toast('기기 동기화를 연결하는 중…');
+      runSync(true, '기기 동기화가 연결됐어요!');
+    } else if (Sync.ready()) {
+      maybePull();
+    }
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
