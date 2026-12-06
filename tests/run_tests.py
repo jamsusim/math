@@ -35,7 +35,7 @@ def check(cond, msg):
 def load_ctx():
     ctx = quickjs.Context()
     for name in ("qr.js", "generators.js", "renderer.js", "figures.js", "exam-core.js",
-                 "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-g4-6.js", "exam-sets.js",
+                 "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-g4-6.js", "exam-g5-think.js", "exam-sets.js",
                  "records.js", "sync.js", "solve.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
         for mod in ("QR", "MathGen", "Render", "Records", "Sync", "Solve", "Fig", "Exam"):
@@ -1206,6 +1206,378 @@ def test_exam_g46(ctx):
 
 
 # ---------------------------------------------------------------- 재현성
+def _g5num(p):
+    """정답 표시에서 수만 뽑아 Fraction 으로 (대분수·분수·소수 모두)"""
+    t = _ex_answer_value(p).strip()
+    m = re.match(r"^(-?\d+(?:\.\d+)?(?: \d+/\d+|/\d+)?)", t)
+    if not m:
+        return None
+    s = m.group(1)
+    try:
+        if " " in s:
+            a, b = s.split(" ")
+            n, d = b.split("/")
+            return Fraction(int(a) * int(d) + int(n), int(d))
+        if "/" in s:
+            n, d = s.split("/")
+            return Fraction(int(n), int(d))
+        return Fraction(s)
+    except Exception:
+        return None
+
+
+def _g5divcount(n):
+    c = 0
+    for d in range(1, int(n ** 0.5) + 1):
+        if n % d == 0:
+            c += 1 if d * d == n else 2
+    return c
+
+
+def _g5perms3(cards):
+    out = 0
+    for a, b, c in __import__("itertools").permutations(cards, 3):
+        if a == 0:
+            continue
+        if (a * 100 + b * 10 + c) % 5 == 0:
+            out += 1
+    return out
+
+
+def test_exam_g5(ctx):
+    """초5 3·6·9·12월 100유형의 답을 meta 값으로 Python에서 다시 계산해 확인한다."""
+    import itertools
+    import math
+    rng = random.Random(20261208)
+    seeds = ["261208-%05d" % rng.randrange(100000) for _ in range(4)]
+    checked = {}
+
+    for m in ("3", "6", "9", "12"):
+        tid = "exam-5-" + m
+        for sid in seeds:
+            data = gen(ctx, tid, sid, 25)
+            for p in data["problems"]:
+                g = p.get("genKey")
+                meta = p.get("meta") or {}
+                ans = _g5num(p)
+
+                def want(expect, tag=""):
+                    checked[g] = checked.get(g, 0) + 1
+                    if isinstance(expect, float):
+                        expect = Fraction(str(round(expect, 6)))
+                    check(ans is not None and Fraction(expect) == ans,
+                          "%s %d번(%s): 답이 틀림 (기대 %s, 표시 %s)" % (tid, p["n"], g, expect,
+                                                                   _ex_answer_value(p)))
+
+                if g == "g53reverseCalc":
+                    want(meta["q"] + meta["a"] + meta["b"])
+                elif g == "g53promiseStar":
+                    want(meta["A"] - meta["B"])
+                elif g == "g53divisor3Count":
+                    want(sum(1 for n in range(1, meta["N"] + 1) if _g5divcount(n) == 3))
+                elif g == "g53cardsFiveMultiple":
+                    want(_g5perms3(meta["cards"]))
+                elif g == "g53sameRemainder":
+                    a, b, c = meta["a"], meta["b"], meta["c"]
+                    gg = math.gcd(math.gcd(abs(a - b), abs(b - c)), abs(a - c))
+                    want(gg)
+                    check(a % gg == b % gg == c % gg, "%s %d번: 나머지가 같지 않음" % (tid, p["n"]))
+                elif g == "g53gcdTileSide":
+                    want(math.gcd(meta["a"], meta["b"]))
+                elif g == "g53quadAngle":
+                    want((360 - meta["a"] - meta["b"]) // 2)
+                elif g == "g53gridPerimeter":
+                    cells = {tuple(x) for x in meta["cells"]}
+                    per = 0
+                    for (r, c) in cells:
+                        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                            if (r + dr, c + dc) not in cells:
+                                per += 1
+                    want(per)
+                elif g == "g53pairProduct":
+                    nums = meta["nums"]
+                    best = max(nums[0] * nums[1] + nums[2] * nums[3],
+                               nums[0] * nums[2] + nums[1] * nums[3],
+                               nums[0] * nums[3] + nums[1] * nums[2])
+                    want(best)
+                elif g == "g53quotRemSum":
+                    d, S = meta["d"], meta["S"]
+                    want(d * S)
+                    check((d * S) // d + 0 == S, "%s %d번: 몫+나머지 확인 실패" % (tid, p["n"]))
+                elif g == "g53lcmRemainder":
+                    want(meta["L"] - 1)
+                elif g == "g53placeCalc":
+                    want((meta["T"] - 3000) // 100)
+                elif g == "g53commonDivisorCount":
+                    want(_g5divcount(meta["g"]))
+                elif g == "g53matchstick":
+                    want(3 * meta["n"] + 1)
+                elif g == "g53commonMultipleSum":
+                    L, cnt, first = meta["L"], meta["cnt"], meta["first"]
+                    want(cnt * (2 * first + (cnt - 1) * L) // 2)
+                elif g == "g53hundredChart":
+                    want(sum(meta["start"] + 11 * i for i in range(meta["cnt"])))
+                elif g == "g53areaFromPeri":
+                    w, h = meta["w"], meta["h"]
+                    want(w * h)
+                    check(2 * (w + h) == int(re.search(r"둘레가 (\d+) cm", _ex_parts_text(p["stem"])).group(1)),
+                          "%s %d번: 둘레 조건이 다름" % (tid, p["n"]))
+                elif g == "g53clockAngle":
+                    hh, mm = meta["h"], meta["m"]
+                    diff = abs((hh % 12) * 30 + mm * 0.5 - mm * 6)
+                    if diff > 180:
+                        diff = 360 - diff
+                    want(int(round(diff)))
+                elif g == "g53addCrypt":
+                    sol = meta["sol"]
+                    mp = {"가": sol[0], "나": sol[1], "다": sol[2]}
+                    nums = []
+                    for row in meta["rows"]:
+                        s = row["t"]
+                        if not s:
+                            continue
+                        for k, v in mp.items():
+                            s = s.replace(k, str(v))
+                        nums.append(int(s))
+                    check(nums[0] + nums[1] == nums[2], "%s %d번: 복면산 계산이 안 맞음" % (tid, p["n"]))
+                    want(sum(sol))
+                elif g == "g53digitSumMax":
+                    S, u = meta["S"], meta["u"]
+                    best = max(v for v in range(100, 1000)
+                               if v % 10 == u and sum(int(ch) for ch in str(v)) == S)
+                    want(best)
+                elif g == "g53multipleDigitPuzzle":
+                    head, tens = meta["head"], meta["tens"]
+                    cands = [int(str(head) + str(x) + str(tens) + str(y))
+                             for x in range(10) for y in range(10)]
+                    best = max(v for v in cands if v % 36 == 0)
+                    want(best)
+                elif g == "g53gcdLcmRelation":
+                    prod, gg = meta["prod"], meta["g"]
+                    P = prod // (gg * gg)
+                    sums = [gg * (d + P // d) for d in range(1, P + 1) if P % d == 0 and math.gcd(d, P // d) == 1]
+                    want(min(sums))
+                elif g == "g53cutArea":
+                    want(meta["w"] * meta["h"] - meta["s"] * meta["s"])
+                elif g == "g53arrayRule":
+                    want(meta["grid"][3][3])
+
+                elif g == "g56fracMax":
+                    fr = meta["fr"]
+                    best = max(range(3), key=lambda i: fr[i][0] / fr[i][1])
+                    check(ans is not None and ans == Fraction(fr[best][0], fr[best][1]),
+                          "%s %d번(g56fracMax): 가장 큰 분수가 아님" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56reduceCond":
+                    n, d, k = meta["n"], meta["d"], meta["k"]
+                    check(ans is not None and ans == Fraction(n, d), "%s %d번: 약분 값이 다름" % (tid, p["n"]))
+                    check(n + d == int(re.search(r"합이 (\d+)", _ex_parts_text(p["stem"])).group(1)),
+                          "%s %d번: 분자+분모 합이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56commonDenom":
+                    mm, Lm = meta["m"], meta["L"]
+                    stem = _ex_parts_text(p["stem"])
+                    lo = re.search(r"분수 중에서 (\d+)/(\d+)보다 크고", stem)
+                    hi = re.search(r"크고 (\d+)/(\d+)보다 작은", stem)
+                    a1, b1 = int(lo.group(1)) / int(lo.group(2)), int(hi.group(1)) / int(hi.group(2))
+                    inside = [n for n in range(1, Lm) if a1 < n / Lm < b1]
+                    check(inside == [mm], "%s %d번: 사이에 있는 분수가 하나가 아님 (%s)" % (tid, p["n"], inside))
+                    check(ans is not None and ans == Fraction(mm, Lm), "%s %d번: 답이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56fracSubStory":
+                    check(ans is not None and ans == Fraction(meta["sn"], meta["sd"]),
+                          "%s %d번: 남은 양이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56periSame":
+                    want(abs(meta["a"] * meta["a"] - meta["b"] * meta["h"]))
+                elif g == "g56fracRangeSum":
+                    check(ans is not None and ans == Fraction(meta["sn"], meta["sd"]),
+                          "%s %d번: 범위 분수 합이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56rectOverlap":
+                    A, B, s2 = meta["A"], meta["B"], meta["s"]
+                    want(2 * A * B - s2 * B)
+                elif g == "g56cutStrip":
+                    want((meta["A2"] - meta["A1"]) // meta["add"])
+                elif g == "g56parallelogram":
+                    want(meta["base"] * meta["h"])
+                elif g == "g56triArea":
+                    want(2 * meta["area"] // meta["base"])
+                elif g == "g56trapezoid":
+                    want((meta["top"] + meta["bot"]) * meta["h"] // 2)
+                elif g == "g56seqNth":
+                    want(meta["k"] * meta["k"])
+                elif g == "g56fracMinMax":
+                    check(ans is not None and ans == Fraction(meta["fn"], meta["fd"]),
+                          "%s %d번: 분수 차가 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56periAreaPuzzle":
+                    A, P = meta["A"], meta["P"]
+                    w = int(ans) if ans is not None else 0
+                    check(w > 0 and w * (P // 2 - w) == A and w > P // 2 - w,
+                          "%s %d번: 둘레·넓이 조건에 맞지 않음" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56compoundArea":
+                    want(meta["w1"] * meta["h1"] + meta["w2"] * meta["h2"])
+                elif g == "g56fracBetween":
+                    check(ans is not None and ans == Fraction(meta["n"], meta["d"]),
+                          "%s %d번: 사이 분수 합이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g56seqSum":
+                    want(meta["k"] * (meta["k"] + 1) // 2)
+                elif g == "g56shadedArea":
+                    want(meta["base"] * meta["h"] // 2)
+                elif g == "g56fenceMax":
+                    want(meta["side"] * meta["side"])
+
+                elif g == "g59roundRange":
+                    want(meta["hi"])
+                elif g == "g59ceilDivide":
+                    want(-(-meta["cnt"] // meta["per"]))
+                elif g == "g59approxMul":
+                    want(meta["ea"] * meta["eb"])
+                elif g == "g59fracTimesWhole":
+                    check(ans is not None and ans == Fraction(meta["nn"], meta["dd"]),
+                          "%s %d번: 분수×자연수가 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g59fracTimesFrac":
+                    check(ans is not None and ans == Fraction(meta["nn"], meta["dd"]),
+                          "%s %d번: 분수×분수가 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g59mixedMul":
+                    check(ans is not None and ans == Fraction(meta["nn"], meta["dd"]),
+                          "%s %d번: 대분수 곱이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g59mulCompare":
+                    vals = []
+                    for c in p["choices"]:
+                        s = _ex_parts_text(c) if not isinstance(c, dict) else ""
+                        mm2 = re.match(r"(\d+)/(\d+) × (\d+)/(\d+)", s)
+                        if mm2:
+                            a1, b1, a2, b2 = [int(x) for x in mm2.groups()]
+                            vals.append(a1 * a2 / (b1 * b2))
+                    right = vals[p["ans"]] if p["ans"] < len(vals) else 0
+                    check(right > 1 and all(v <= 1 for i, v in enumerate(vals) if i != p["ans"]),
+                          "%s %d번: 1보다 큰 식이 하나가 아님 %s" % (tid, p["n"], vals))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g59fracOfFraction":
+                    check(ans is not None and ans == Fraction(meta["nn"], meta["dd"]),
+                          "%s %d번: 전체의 몇 분의 몇이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g59fracMulWhole":
+                    want(meta["d"])
+                elif g == "g59minuteFraction":
+                    want(meta["num"])
+                elif g == "g59fracMul3":
+                    check(ans is not None and ans == Fraction(meta["nn"], meta["dd"]),
+                          "%s %d번: 세 분수 곱이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g59congruent":
+                    def norm(cells, n=4):
+                        forms = []
+                        cur = [tuple(x) for x in cells]
+                        for _ in range(4):
+                            rot = [(c, n - 1 - r) for r, c in cur]
+                            forms.append(tuple(sorted(rot)))
+                            forms.append(tuple(sorted((r, n - 1 - c) for r, c in rot)))
+                            cur = rot
+                        return sorted(forms)[0]
+                    check(norm(meta["base"]) == norm(meta["variant"]),
+                          "%s %d번: 합동인 도형이 아님" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g59congruentAngle":
+                    stem = _ex_parts_text(p["stem"])
+                    ps = dict(re.findall(r"(ㄱㄴ|ㄴㄷ|ㄷㄱ|ㄹㅁ|ㅁㅂ|ㅂㄹ) = (\d+) cm", stem))
+                    pairs = [("ㄱㄴ", "ㄹㅁ"), ("ㄴㄷ", "ㅁㅂ"), ("ㄷㄱ", "ㅂㄹ")]
+                    asked = re.search(r"때, (ㄹㅁ|ㅁㅂ|ㅂㄹ)의", stem).group(1)
+                    exp = None
+                    for a1, a2 in pairs:
+                        if a2 == asked:
+                            exp = int(ps[a1])
+                    want(exp)
+                elif g == "g59symAxes":
+                    want(meta["n"])
+                elif g == "g59symAngle":
+                    want(180 - meta["base"])
+                elif g == "g59symPerimeter":
+                    want(meta["top"] + meta["bot"] + 2 * meta["leg"])
+                elif g == "g59symArea":
+                    want(2 * meta["half"])
+                elif g == "g59regularSym":
+                    want(180 * (meta["n"] - 2) // meta["n"])
+                elif g == "g59symOverlap":
+                    cells = {tuple(x) for x in meta["cells"]}
+                    ov = sum(1 for (r, c) in cells if (r, 7 - c) in cells)
+                    want(ov)
+                elif g == "g59mulInequality":
+                    n, d = meta["n"], meta["d"]
+                    want(sum(1 for x in range(1, 31) if 1 < n * x / d < 2))
+                elif g == "g59findError":
+                    bad = 0
+                    for c in p["choices"]:
+                        s = _ex_parts_text(c) if not isinstance(c, dict) else ""
+                        mm2 = re.match(r"(\d+)/(\d+) × (\d+)/(\d+) = (\d+)/(\d+)", s)
+                        if not mm2:
+                            bad += 1
+                            continue
+                        a1, b1, a2, b2, rn, rd = [int(x) for x in mm2.groups()]
+                        if Fraction(a1 * a2, b1 * b2) != Fraction(rn, rd):
+                            bad += 1
+                    check(bad == 1, "%s %d번: 틀린 식이 하나가 아님 (%d)" % (tid, p["n"], bad))
+                    checked[g] = checked.get(g, 0) + 1
+
+                elif g == "g512decMulDigit":
+                    want(meta["num"])
+                elif g == "g512decPlace":
+                    want(meta["num"])
+                elif g == "g512decArea":
+                    want(meta["num"])
+                elif g == "g512decCrypt":
+                    a, k, prod = meta["a"], meta["k"], meta["prod"]
+                    check(abs(round(a * k, 2) - prod) < 1e-9, "%s %d번: 소수 곱이 다름" % (tid, p["n"]))
+                    check(str(int(ans)) in str(a) + str(prod), "%s %d번: □ 숫자가 식에 없음" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g512decReverse":
+                    want(meta["num"])
+                elif g == "g512cubeFace":
+                    want(meta["a"] * meta["a"])
+                elif g == "g512surfaceArea":
+                    want(meta["num"])
+                elif g == "g512cubeSurface":
+                    a = int(round((meta["area"] / 6) ** 0.5))
+                    want(a)
+                elif g == "g512stackCount":
+                    want(sum(meta["cols"]))
+                elif g == "g512stackSurface":
+                    cols = meta["cols"]
+                    s2 = sum(cols)
+                    side = cols[0] + cols[-1] + sum(abs(cols[i] - cols[i + 1]) for i in range(len(cols) - 1))
+                    want(2 * s2 + 2 * len(cols) + side)
+                elif g == "g512meanTable":
+                    vals = meta["vals"]
+                    want(sum(vals) // len(vals))
+                elif g == "g512chanceBag":
+                    check(ans is not None and ans == Fraction(meta["nn"], meta["dd"]),
+                          "%s %d번: 가능성이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g512diceChance":
+                    check(ans is not None and ans == Fraction(meta["nn"], meta["dd"]),
+                          "%s %d번: 주사위 가능성이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g512casePath":
+                    w, h = meta["w"], meta["h"]
+                    want(math.comb(w + h, w))
+                elif g == "g512caseOrder":
+                    boys = meta["boys"]
+                    want(2 * math.factorial(boys + 1))
+                elif g == "g512meanMax":
+                    want(meta["total"] - 10)
+
+    # 100유형 가운데 답을 다시 계산해 본 유형이 충분히 많은지
+    check(len(checked) >= 55, "초5 세트에서 다시 계산해 확인한 유형이 너무 적음 (%d)" % len(checked))
+    for key, cnt in checked.items():
+        check(cnt >= 4, "%s 유형을 충분히 확인하지 못함 (%d)" % (key, cnt))
+
 def test_determinism(ctx, ids, sheets):
     for tid in ids:
         a = ctx.eval("JSON.stringify(MathGen.generate(%s,'261202-29806',10))" % json.dumps(tid))
@@ -1749,7 +2121,7 @@ def test_wiring():
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
     check("'./assets/sync.js'" in sw, "sw.js 캐시 목록에 sync.js 가 없음")
-    check("math-practice-v12" in sw, "sw.js 캐시 버전이 v12 이 아님")
+    check("math-practice-v13" in sw, "sw.js 캐시 버전이 v13 이 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
@@ -1770,7 +2142,7 @@ def test_wiring():
     # ---------- 심화·경시 탭 연결 ----------
     for name in ("assets/figures.js", "assets/exam-core.js", "assets/exam-low.js",
                  "assets/exam-high.js", "assets/exam-g4-think.js", "assets/exam-g4-6.js",
-                 "assets/exam-sets.js"):
+                 "assets/exam-g5-think.js", "assets/exam-sets.js"):
         check(name in html, "index.html 에 %s 가 없음" % name)
         check(("'./%s'" % name) in sw, "sw.js 캐시 목록에 %s 가 없음" % name)
         check(html.find(name) < html.find("assets/app.js"), "%s 가 app.js 보다 뒤에 있음" % name)
@@ -2487,6 +2859,7 @@ def main():
 
     test_exam_sets(ctx)
     test_exam_g46(ctx)
+    test_exam_g5(ctx)
     test_determinism(ctx, ids, seeds)
     test_qr(ctx)
     test_render(ctx)

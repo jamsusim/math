@@ -84,22 +84,29 @@
         + 'g4logicOrder g4matchCount g4coinCount g4unitDigit g4excessDeficit '
     },
     /* ---------------- 초5 ---------------- */
+    /* 초5 3·6·9·12월은 초4 6월·12월과 같은 잠수네 사고력 결로 새로 짠 25유형을
+       세트마다 한 번씩만 쓴다 (assets/exam-g5-think.js). 기본 계산만 하는 문제는 없다. */
     5: {
-      '3': 'mixedCalc divisorMultiple gcdLcm ruleTable fracBasic divRemainder mulApply perimeterArea '
-        + 'numCard mixedCalc divisorMultiple gcdLcm ruleTable fracBasic divRemainder mulApply '
-        + 'perimeterArea numCard mixedCalc divisorMultiple gcdLcm ruleTable fracBasic mixedCalc '
-        + 'divisorMultiple ',
-      '6': 'mixedCalc divisorMultiple gcdLcm ruleTable fracDiffDenom fracBasic perimeterArea '
-        + 'divRemainder mulApply barDeep circleProp mixedCalc divisorMultiple gcdLcm ruleTable '
-        + 'fracDiffDenom fracBasic perimeterArea divRemainder mulApply barDeep circleProp mixedCalc '
-        + 'fracDiffDenom perimeterArea ',
-      '9': 'mixedCalc divisorMultiple gcdLcm fracDiffDenom perimeterArea rangeApprox fracMul decCalc '
-        + 'ruleTable congruence divRemainder mixedCalc divisorMultiple gcdLcm fracDiffDenom '
-        + 'perimeterArea rangeApprox fracMul decCalc ruleTable congruence divRemainder perimeterArea '
-        + 'rangeApprox fracMul ',
-      '12': 'fracMul decMul rangeApprox congruence symmetry perimeterArea meanValue chance divRemainder '
-        + 'diceChance fracMul decMul rangeApprox congruence symmetry perimeterArea meanValue chance '
-        + 'divRemainder fracMul decMul rangeApprox symmetry meanValue symmetry '
+      '3': 'g53reverseCalc g53promiseStar g53divisor3Count g53cardsFiveMultiple g53sameRemainder '
+        + 'g53gcdTileSide g53lcmSignal g53quadAngle g53gridPerimeter g53pairProduct '
+        + 'g53quotRemSum g53lcmRemainder g53placeCalc g53commonDivisorCount g53matchstick '
+        + 'g53commonMultipleSum g53hundredChart g53areaFromPeri g53clockAngle g53addCrypt '
+        + 'g53digitSumMax g53multipleDigitPuzzle g53gcdLcmRelation g53cutArea g53arrayRule',
+      '6': 'g56fracMax g56reduceCond g56commonDenom g56fracSubStory g56periSame '
+        + 'g56ruleTable g56fracRangeSum g56quadPerimeter g56rectOverlap g56cutStrip '
+        + 'g56parallelogram g56triArea g56trapezoid g56fracDecCompare g56seqNth '
+        + 'g56tileCount g56fracMinMax g56fracPuzzle g56ruleEquation g56periAreaPuzzle '
+        + 'g56compoundArea g56fracBetween g56seqSum g56shadedArea g56fenceMax',
+      '9': 'g59roundRange g59ceilDivide g59approxMul g59fracTimesWhole g59fracTimesFrac '
+        + 'g59mixedMul g59mulCompare g59fracOfFraction g59fracMulWhole g59minuteFraction '
+        + 'g59fracMul3 g59congruent g59congruentAngle g59symAxes g59symPoint '
+        + 'g59pointSym g59symAngle g59symPerimeter g59symArea g59regularSym '
+        + 'g59bothSym g59roundSum g59symOverlap g59mulInequality g59findError',
+      '12': 'g512decMulDigit g512decPlace g512decCompare g512decArea g512decCrypt '
+        + 'g512decReverse g512edgeSum g512cubeFace g512netSolid g512netOpposite '
+        + 'g512surfaceArea g512cubeSurface g512stackCount g512stackSurface g512meanTable '
+        + 'g512meanReverse g512meanMove g512chanceBag g512diceChance g512chanceAdd '
+        + 'g512casePath g512caseOrder g512cutSolid g512optimize g512meanMax'
     },
     /* ---------------- 초6 ---------------- */
     6: {
@@ -186,7 +193,9 @@
         ? '사고력 확장 25유형'
         : (grade === 4 && m === '6')
           ? '사고력 25유형 · 1학기 총정리'
-          : MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점';
+          : (grade === 5)
+            ? '사고력 25유형 · ' + MONTH_NOTE[m]
+            : MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점';
       MathGen.register({
         id: 'exam-' + grade + '-' + m,
         tab: 'exam', grade: String(grade), month: m,
