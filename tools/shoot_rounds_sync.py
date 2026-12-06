@@ -270,6 +270,32 @@ def main():
         page2.wait_for_timeout(500)
         shot(page2, "sync-11-calc-tab.png")
         print("연산·진단 탭 점 개수:", page2.evaluate("() => document.querySelectorAll('#recBody svg circle').length"))
+
+        # JSON 백업 내보내기 → 기록을 비우고 → 가져오기
+        page2.evaluate("() => { document.getElementById('recOverlay').scrollTop = 0; }")
+        page2.locator("#syncBadge").click()
+        page2.wait_for_timeout(300)
+        with page2.expect_download() as dl:
+            page2.locator("#syncExport").click()
+        fname = dl.value.suggested_filename
+        backup_path = os.path.join(out, "backup-check.json")
+        dl.value.save_as(backup_path)
+        with open(backup_path, encoding="utf-8") as f:
+            saved = json.load(f)
+        print("JSON 내보내기:", fname, "| 기록", len(saved.get("items", [])), "건")
+        page2.evaluate("() => localStorage.removeItem('mathPractice.records.v2')")
+        page2.reload(wait_until="networkidle")
+        page2.wait_for_timeout(1500)
+        page2.evaluate("window.print = function(){}")
+        page2.locator("#recOpenBtn").click()
+        page2.wait_for_timeout(400)
+        page2.locator("#syncBadge").click()
+        page2.wait_for_timeout(300)
+        page2.set_input_files("#syncFile", backup_path)
+        page2.wait_for_timeout(1500)
+        restored = page2.evaluate("() => JSON.parse(localStorage.getItem('mathPractice.records.v2')||'{\"items\":[]}').items.length")
+        print("JSON 가져오기 뒤 기록 수(내보낸 수와 같아야 함):", restored)
+        shot(page2, "sync-13-imported.png")
         ctx2.close()
 
         # ═══════════ 기기 3 — 이미 기록이 있는 기기에 원클릭 링크 ═══════════

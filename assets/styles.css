@@ -397,7 +397,7 @@ table.g10 th.op { width: 2.2em; font-size: 15px; }
 .sync-lead { margin: 0 0 8px; font-size: 12px; line-height: 1.55; color: var(--ink); word-break: keep-all; }
 .sync-url { font-size: 10px; color: #8b9099; word-break: break-all; }
 .sync-card .gf-row label { min-width: 68px; }
-.sync-card .gf-row input { flex: 1 1 auto; min-width: 0; }
+.sync-card .gf-row input { flex: 1 1 auto; min-width: 0; font-size: 16px; }
 .sync-hint { margin: 6px 0 0; font-size: 10.5px; color: #8b9099; line-height: 1.5; word-break: keep-all; }
 .sync-primary {
   width: 100%; margin-top: 4px; padding: 10px; border: none; border-radius: 9px;

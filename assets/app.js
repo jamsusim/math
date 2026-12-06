@@ -963,8 +963,8 @@
     var h = '<div class="sync-card">';
     if (!ready) {
       h += '<p class="sync-lead">구글 시트에 <b>한 번만</b> 연결해 두면, 시온이가 <b>폰</b>에서 풀어도 어머님이 <b>맥북·아이패드</b>에서 봐도 기록이 하나로 모입니다.</p>' +
-        '<div class="gf-row"><label for="syncUrl">웹 앱 주소</label><input id="syncUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></div>' +
-        '<div class="gf-row"><label for="syncPin">동기화 암호</label><input id="syncPin" type="text" inputmode="numeric" autocomplete="off" placeholder="4788"></div>' +
+        '<div class="gf-row"><label for="syncUrl">웹 앱 주소</label><input id="syncUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></div>' +
+        '<div class="gf-row"><label for="syncPin">동기화 암호</label><input id="syncPin" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="4788"></div>' +
         '<p class="sync-hint">시트에 붙인 코드의 <b>SYNC_PIN</b> 값(4788)과 같게 적어 주세요. 주소는 <b>/exec</b>로 끝나야 합니다.</p>' +
         '<button type="button" class="sync-primary" id="syncConnect">연결하고 지금 동기화</button>';
     } else {
