@@ -1409,7 +1409,7 @@ def test_wiring():
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
     check("'./assets/sync.js'" in sw, "sw.js 캐시 목록에 sync.js 가 없음")
-    check("math-practice-v10" in sw, "sw.js 캐시 버전이 v10 이 아님")
+    check("math-practice-v11" in sw, "sw.js 캐시 버전이 v11 이 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
