@@ -44,6 +44,11 @@
     var d = Math.abs(Math.round(n)) % 10;
     return [0, 1, 3, 6, 7, 8].indexOf(d) >= 0 ? withB : noB;
   }
+  /* 소수는 소수점 아래 마지막 숫자로 조사를 고른다 */
+  function decJosa(v, withB, noB) {
+    var str = String(v);
+    return josaNum(Number(str.charAt(str.length - 1)), withB, noB);
+  }
   /* 0·3·6으로 끝나는 수는 '으로', 나머지는 '로' */
   function ro(n) {
     var d = Math.abs(Math.round(n)) % 10;
@@ -396,8 +401,8 @@
     var stem = ['숫자 카드 4장을 한 장씩만 사용하여 세 자리 수를 만들 때, 5의 배수는 모두 몇 개입니까?'];
     return mcNum(rng, stem, fig(cardsFig(cards)), cnt, '개', [cnt + 2, cnt - 1, cnt + 3, 12],
       '5의 배수는 일의 자리 숫자가 0 또는 5입니다. 카드에 ' + (cards.indexOf(0) >= 0 ? '0' : '5') +
-      '이 있으므로 끝자리를 ' + (cards.indexOf(0) >= 0 ? '0' : '5') + '으로 정하고 앞의 두 자리에 남은 카드를 놓습니다. ' +
-      '만들어지는 수는 ' + list.join(', ') + (cnt > 6 ? ' …' : '') + '로 모두 ' + cnt + '개입니다.',
+      '이 있으므로 끝자리를 ' + (cards.indexOf(0) >= 0 ? '0' : '5') + ro(cards.indexOf(0) >= 0 ? 0 : 5) + ' 정하고 앞의 두 자리에 남은 카드를 놓습니다. ' +
+      '만들어지는 수는 ' + list.join(', ') + (cnt > 6 ? ' …' : '') + '입니다. 모두 ' + cnt + '개입니다.',
       { num: cnt, cards: cards, list: list });
   });
 
@@ -418,7 +423,7 @@
       '세 수의 나머지가 같으려면 ○는 세 수의 차를 모두 나누어떨어지게 해야 합니다. ' +
       a + ' − ' + b + ' = ' + Math.abs(a - b) + ', ' + b + ' − ' + c + ' = ' + Math.abs(b - c) + '의 최대공약수는 ' +
       ans + '이고, ' + a + ' ÷ ' + ans + ' = ' + Math.floor(a / ans) + ' … ' + (a % ans) + '처럼 나머지가 ' +
-      (a % ans) + '으로 모두 같습니다.',
+      (a % ans) + ro(a % ans) + ' 모두 같습니다.',
       { num: ans, a: a, b: b, c: c });
   });
 
@@ -429,7 +434,7 @@
     var stem = ['가로 ' + a + ' cm, 세로 ' + b + ' cm인 직사각형 모양의 벽을 크기가 같은 정사각형 타일로 빈틈없이 채우려고 합니다. ' +
       '가장 큰 정사각형 타일을 사용할 때, 타일 한 변의 길이는 몇 cm입니까?'];
     return mcNum(rng, stem, fig(rectFig(a + ' cm', b + ' cm')), ans, 'cm', [ans + 2, ans - 2, a - b, ans * 2],
-      '타일 한 변의 길이는 가로와 세로를 모두 나누어떨어지게 하는 수, 곧 ' + a + '와 ' + b + '의 공약수입니다. ' +
+      '타일 한 변의 길이는 가로와 세로를 모두 나누어떨어지게 하는 수, 곧 ' + a + josaNum(a, '과', '와') + ' ' + b + '의 공약수입니다. ' +
       '그중 가장 큰 수가 최대공약수이므로 ' + ans + ' cm입니다. ' + a + ' ÷ ' + ans + ' = ' + (a / ans) +
       ', ' + b + ' ÷ ' + ans + ' = ' + (b / ans) + '이므로 빈틈없이 채울 수 있습니다.',
       { num: ans, a: a, b: b });
@@ -454,7 +459,7 @@
       '분마다 켜집니다. 오전 ' + h + '시 ' + m + '분에 두 신호등이 동시에 켜졌을 때, 다음에 두 신호등이 동시에 켜지는 시각은 언제입니까?'];
     return mc(rng, {
       stem: stem, figs: fig(Fig.clock(h, m)), correct: correct, wrongs: wrongs,
-      expl: '두 신호등이 다시 동시에 켜질 때까지 걸리는 시간은 ' + pair[0] + '과 ' + pair[1] +
+      expl: '두 신호등이 다시 동시에 켜질 때까지 걸리는 시간은 ' + pair[0] + josaNum(pair[0], '과', '와') + ' ' + pair[1] +
         '의 공배수입니다. 가장 가까운 때는 최소공배수인 ' + L + '분 뒤이고, ' + h + '시 ' + m +
         '분에서 ' + L + '분이 지나면 ' + correct + '입니다.',
       meta: { L: L, h: h, m: m }
@@ -526,7 +531,7 @@
       [Math.min.apply(null, ways), ways[1] === ans ? ways[2] : ways[1], ans + 6, ans - 6, nums[3] * nums[2]],
       '곱한 값을 크게 하려면 큰 수끼리 짝을 지어야 합니다. ' + nums[3] + ' × ' + nums[2] + ' + ' +
       nums[1] + ' × ' + nums[0] + ' = ' + ans + '이고, 다른 짝은 ' + ways.filter(function (v) { return v !== ans; }).join(', ') +
-      '로 더 작습니다.',
+      '이고 더 작습니다.',
       { num: ans, nums: nums });
   });
 
@@ -553,7 +558,7 @@
       '이 남습니다. 이런 수 중에서 가장 작은 수를 구하시오.'];
     return mcNum(rng, stem, [], ans, '', [L, L + 1, ans - 1, 2 * L - 1],
       '나누면 ' + (ms[0] - 1) + ', ' + (ms[1] - 1) + ', ' + (ms[2] - 1) + '이 남는 수는 ' + ms[0] + ', ' +
-      ms[1] + ', ' + ms[2] + '로 나누면 항상 1이 모자라는 수입니다. 곧 (공배수) − 1 꼴이고, 가장 작은 것은 ' +
+      ms[1] + ', ' + ms[2] + ro(ms[2]) + ' 나누면 항상 1이 모자라는 수입니다. 곧 (공배수) − 1 꼴이고, 가장 작은 것은 ' +
       '최소공배수 ' + L + '에서 1을 뺀 ' + ans + '입니다.',
       { num: ans, L: L });
   });
@@ -583,7 +588,7 @@
     var stem = ['두 수 ' + pair[0] + josaNum(pair[0], '과', '와') + ' ' + pair[1] + '의 공약수는 모두 몇 개입니까?'];
     return mcNum(rng, stem, [], ans, '개', [ans + 1, ans - 1, g, ans + 2],
       '두 수의 공약수는 최대공약수의 약수입니다. ' + pair[0] + josaNum(pair[0], '과', '와') + ' ' + pair[1] +
-      '의 최대공약수는 ' + g + '이고, ' + g + '의 약수는 ' + list.join(', ') + '로 모두 ' + ans + '개입니다.',
+      '의 최대공약수는 ' + g + '이고, 그 약수는 ' + list.join(', ') + '입니다. 모두 ' + ans + '개입니다.',
       { num: ans, g: g });
   });
 
@@ -816,7 +821,7 @@
       [grid[2][3] + dr + dc, grid[3][2] + dc, ans - dc, grid[2][2] + dr],
       '빈칸은 바로 위의 수 ' + grid[2][3] + '보다 ' + dr + ' 큰 수이고, 바로 왼쪽의 수 ' + grid[3][2] +
       '보다 ' + dc + ' 큰 수입니다. ' + grid[2][3] + ' + ' + dr + ' = ' + ans + '이고 ' + grid[3][2] +
-      ' + ' + dc + ' = ' + ans + '으로 같습니다.',
+      ' + ' + dc + ' = ' + ans + ro(ans) + ' 같습니다.',
       { num: ans, grid: grid, dr: dr, dc: dc });
   });
   /* ================================================================
@@ -979,7 +984,7 @@
       stem: stem, figs: fig(fracCardsFig(fr)),
       n: fr[best][0], d: fr[best][1],
       wrongs: wrongs.map(function (w) { return [w[0], w[1]]; }),
-      expl: '세 분수를 분모의 최소공배수 ' + lc + '로 통분하면 ' +
+      expl: '세 분수를 분모의 최소공배수 ' + lc + ro(lc) + ' 통분하면 ' +
         fr.map(function (f) { return (f[0] * lc / f[1]) + '/' + lc; }).join(', ') +
         '입니다. 분자가 가장 큰 ' + fr[best][0] + '/' + fr[best][1] + '이 가장 큽니다.',
       meta: { fr: fr, best: best }
@@ -1029,7 +1034,7 @@
       '보다 작은 분수를 구하시오.'];
     return mc(rng, {
       stem: stem, figs: [], correct: correct, wrongs: wrongs, meta: { m: m, L: L },
-      expl: '두 분수를 분모가 ' + L + '인 분수로 나타내면 ' + lo[0] + '/' + L + '과 ' + hi[0] + '/' + L +
+      expl: '두 분수를 분모가 ' + L + '인 분수로 나타내면 ' + lo[0] + '/' + L + josaNum(lo[0], '과', '와') + ' ' + hi[0] + '/' + L +
         '입니다. 그 사이에 있는 분모 ' + L + '인 분수는 ' + m + '/' + L + ' 하나입니다.'
     });
   });
@@ -1054,7 +1059,7 @@
     return mc(rng, {
       stem: stem, figs: fig(stripFig(d1, n1, { label: n1 + '/' + d1 + ' L' })),
       correct: correct, wrongs: wrongs, meta: { sn: sn, sd: sd },
-      expl: '분모의 최소공배수 ' + L + '로 통분하면 ' + (n1 * L / d1) + '/' + L + ' − ' + (n2 * L / d2) +
+      expl: '분모의 최소공배수 ' + L + ro(L) + ' 통분하면 ' + (n1 * L / d1) + '/' + L + ' − ' + (n2 * L / d2) +
         '/' + L + ' = ' + res + '/' + L + '이고, 약분하면 ' + sn + '/' + sd + ' L입니다.'
     });
   });
@@ -1237,7 +1242,7 @@
       '필요한 타일은 모두 몇 장입니까?'];
     return mcNum(rng, stem, fig(rectFig(a + ' cm', b + ' cm')), cnt, '장',
       [cnt + 1, cnt - 1, a * b / g, g],
-      '가장 큰 정사각형 타일의 한 변은 ' + a + '와 ' + b + '의 최대공약수인 ' + g + ' cm입니다. 가로에 ' +
+      '가장 큰 정사각형 타일의 한 변은 ' + a + josaNum(a, '과', '와') + ' ' + b + '의 최대공약수인 ' + g + ' cm입니다. 가로에 ' +
       (a / g) + '장, 세로에 ' + (b / g) + '장이 들어가므로 타일은 ' + (a / g) + ' × ' + (b / g) + ' = ' +
       cnt + '장 필요합니다.',
       { num: cnt, g: g });
@@ -1263,7 +1268,7 @@
     return fracMC(rng, {
       stem: stem, figs: fig(fracCardsFig(fr)), n: num / g, d: L / g,
       wrongs: [[num + 1, L], [num, L + 1], [hi[0], hi[1]], [lo[0], lo[1]]],
-      expl: '분모의 공배수 ' + L + '로 통분하면 가장 큰 분수는 ' + (hi[0] * L / hi[1]) + '/' + L +
+      expl: '분모의 공배수 ' + L + ro(L) + ' 통분하면 가장 큰 분수는 ' + (hi[0] * L / hi[1]) + '/' + L +
         ', 가장 작은 분수는 ' + (lo[0] * L / lo[1]) + '/' + L + '입니다. 차는 ' + num + '/' + L +
         '이고 약분하면 ' + (num / g) + '/' + (L / g) + '입니다.',
       meta: { fn: num / g, fd: L / g }
@@ -1314,7 +1319,7 @@
     var stem = ['둘레가 ' + P + ' cm이고 넓이가 ' + A + ' ㎠인 직사각형이 있습니다. 이 직사각형의 가로는 몇 cm입니까? (가로가 세로보다 깁니다.)'];
     return mcNum(rng, stem, [], w, 'cm', [h, w + 1, w - 1, P - w],
       '가로 + 세로 = ' + P + ' ÷ 2 = ' + (w + h) + ' cm이고, 가로 × 세로 = ' + A + ' ㎠입니다. ' +
-      '곱이 ' + A + '이고 합이 ' + (w + h) + '인 두 수를 찾으면 ' + w + '와 ' + h + '이므로 가로는 ' +
+      '곱이 ' + A + '이고 합이 ' + (w + h) + '인 두 수를 찾으면 ' + w + josaNum(w, '과', '와') + ' ' + h + '이므로 가로는 ' +
       w + ' cm입니다.',
       { num: w, A: A, P: P });
   });
@@ -1402,14 +1407,14 @@
      9월 — 5학년 2학기 중반(수의 범위와 어림하기, 분수의 곱셈, 합동과 대칭)
      ================================================================ */
   /* 띠 여러 개를 이어 붙인 그림 */
-  function stripRepFig(d, n, k) {
+  function stripRepFig(d, n, k, label) {
     var W = 276, H = 26 * k + 30, pad = 10, h = 20, w = (W - pad * 2) / d, s = '';
     for (var j = 0; j < k; j++) {
       var y = 14 + j * (h + 6);
       for (var i = 0; i < d; i++) s += rect(pad + i * w, y, w, h, i < n ? 'fg-fill-sq' : 'fg-cell');
       s += rect(pad, y, w * d, h, 'fg-line');
     }
-    s += tx(W / 2, H - 6, '한 묶음 = ' + n + '/' + d + ' m', 'fg-note', 'middle');
+    s += tx(W / 2, H - 6, label || ('한 묶음 = ' + n + '/' + d + ' m'), 'fg-note', 'middle');
     return svg(W, H, s, 'fig-strips');
   }
   /* 분수 × 분수의 넓이 모형 */
@@ -1534,7 +1539,7 @@
       [R, ans + 1, lo, R + place / 2],
       '반올림하여 ' + comma(R) + '이 되는 수는 ' + comma(lo) + '부터 ' + comma(hi) + '까지입니다. ' +
       '그 아래 자리 숫자가 5 이상이면 올리고 4 이하면 버리므로 ' + (place === 10 ? '십' : '백') +
-      '의 자리 아래 숫자가 4인 수까지 ' + comma(R) + '으로 어림됩니다. 가장 큰 수는 ' + comma(ans) + '입니다.',
+      '의 자리 아래 숫자가 4인 수까지 ' + comma(R) + ro(R) + ' 어림됩니다. 가장 큰 수는 ' + comma(ans) + '입니다.',
       { num: ans, R: R, lo: lo, hi: hi });
   });
 
@@ -1556,8 +1561,8 @@
     var a = rng.int(280, 480), b = rng.int(14, 39);
     var ea = Math.round(a / 100) * 100, eb = Math.round(b / 10) * 10;
     var ans = ea * eb;
-    var stem = [a + ' × ' + b + '를 어림하여 계산하려고 합니다. ' + a + '는 백의 자리에서, ' + b +
-      '는 십의 자리에서 반올림하여 어림한 값은 얼마입니까?'];
+    var stem = [a + ' × ' + b + '를 어림하여 계산하려고 합니다. ' + a + josaNum(a, '은', '는') + ' 백의 자리에서, ' + b +
+      josaNum(b, '은', '는') + ' 십의 자리에서 반올림하여 어림한 값은 얼마입니까?'];
     return mcNum(rng, stem, [], ans, '',
       [a * b, ea * b, a * eb, ea * (eb + 10)],
       a + '를 백의 자리에서 반올림하면 ' + ea + ', ' + b + '를 십의 자리에서 반올림하면 ' + eb +
@@ -1569,7 +1574,7 @@
   def('g59fracTimesWhole', function (rng) {
     var d = rng.pick([3, 4, 5, 6, 8]), n = rng.int(1, d - 1), k = rng.int(2, 5);
     var num = n * k;
-    var stem = ['길이가 1 m인 끈을 똑같이 ' + d + '로 나눈 것 중 ' + n + '만큼이 한 묶음입니다. 이런 묶음 ' +
+    var stem = ['길이가 1 m인 끈을 똑같이 ' + d + ro(d) + ' 나눈 것 중 ' + n + '만큼이 한 묶음입니다. 이런 묶음 ' +
       k + '개를 이어 놓으면 길이는 몇 m입니까?'];
     return fracMC(rng, {
       stem: stem, figs: fig(stripRepFig(d, n, k)), n: num, d: d,
@@ -1637,10 +1642,10 @@
     var d1 = rng.pick([3, 4, 5]), n1 = rng.int(1, d1 - 1);
     var d2 = rng.pick([2, 3, 4, 5]), n2 = rng.int(1, d2 - 1);
     var num = n1 * n2, den = d1 * d2;
-    var stem = ['어떤 마을 사람들의 ' + n1 + '/' + d1 + '은 어른이고, 어른의 ' + n2 + '/' + d2 +
-      '는 남자입니다. 마을 사람 전체의 몇 분의 몇이 남자입니까?'];
+    var stem = ['어떤 마을 사람들의 ' + n1 + '/' + d1 + josaNum(n1, '은', '는') + ' 어른이고, 어른의 ' + n2 + '/' + d2 +
+      josaNum(n2, '은', '는') + ' 남자입니다. 마을 사람 전체의 몇 분의 몇이 남자입니까?'];
     return fracMC(rng, {
-      stem: stem, figs: fig(stripRepFig(d1, n1, 1)), n: num, d: den,
+      stem: stem, figs: fig(stripRepFig(d1, n1, 1, '전체의 ' + n1 + '/' + d1)), n: num, d: den,
       wrongs: [[n1 + n2, d1 + d2], [num, d1 + d2], [num + 1, den], [n1, d1 * d2]],
       expl: '전체의 ' + n1 + '/' + d1 + '의 ' + n2 + '/' + d2 + '이므로 ' + n1 + '/' + d1 + ' × ' + n2 +
         '/' + d2 + ' = ' + num + '/' + den + '입니다.',
@@ -1656,7 +1661,7 @@
     var stem = ['분수 ' + n + '/' + d + '에 자연수 □를 곱한 값이 자연수가 되게 하는 가장 작은 자연수 □는 얼마입니까?'];
     return mcNum(rng, stem, [], ans, '', [ans + 1, ans - 1, n, ans * 2],
       n + '/' + d + ' × □ = ' + n + ' × □ / ' + d + '입니다. 이것이 자연수가 되려면 ' + d + '가 ' +
-      n + ' × □를 나누어떨어지게 해야 합니다. ' + n + '과 ' + d + '는 서로소이므로 □는 ' + d +
+      n + ' × □를 나누어떨어지게 해야 합니다. ' + n + josaNum(n, '과', '와') + ' ' + d + josaNum(d, '은', '는') + ' 서로소이므로 □는 ' + d +
       '의 배수여야 하고, 가장 작은 수는 ' + ans + '입니다. (' + n + '/' + d + ' × ' + ans + ' = ' + n + ')',
       { num: ans, n: n, d: d });
   });
@@ -1667,7 +1672,7 @@
     n1 = rng.int(1, d1 - 1); n2 = rng.int(1, d2 - 1);
     var mins = 60 * n1 * n2 / (d1 * d2);
     if (mins !== Math.round(mins)) { n1 = 2; d1 = 3; n2 = 3; d2 = 4; mins = 30; }
-    var stem = ['1시간의 ' + n1 + '/' + d1 + '의 ' + n2 + '/' + d2 + '은 몇 분입니까?'];
+    var stem = ['1시간의 ' + n1 + '/' + d1 + '의 ' + n2 + '/' + d2 + josaNum(n2, '은', '는') + ' 몇 분입니까?'];
     return mcNum(rng, stem, [], mins, '분', [mins + 10, mins - 10, mins * 2, 60 - mins],
       '1시간은 60분입니다. 60 × ' + n1 + '/' + d1 + ' = ' + (60 * n1 / d1) + '분이고, 그 ' + n2 + '/' + d2 +
       '는 ' + (60 * n1 / d1) + ' × ' + n2 + '/' + d2 + ' = ' + mins + '분입니다.',
@@ -1922,7 +1927,7 @@
     var est = ea + eb, real = a + b;
     var diff = Math.abs(est - real);
     if (diff === 0) { a = a + 3; ea = Math.round(a / 10) * 10; est = ea + eb; real = a + b; diff = Math.abs(est - real); }
-    var stem = ['두 수 ' + a + '와 ' + b + '를 각각 십의 자리에서 반올림하여 더한 값과 실제로 더한 값의 차는 얼마입니까?'];
+    var stem = ['두 수 ' + a + josaNum(a, '과', '와') + ' ' + b + '를 각각 십의 자리에서 반올림하여 더한 값과 실제로 더한 값의 차는 얼마입니까?'];
     return mcNum(rng, stem, [], diff, '', [diff + 10, Math.max(1, diff - 5), est, 10 - diff],
       a + '를 십의 자리에서 반올림하면 ' + ea + ', ' + b + '를 십의 자리에서 반올림하면 ' + eb +
       '이므로 어림한 합은 ' + est + '입니다. 실제 합은 ' + real + '이고 두 값의 차는 ' + diff + '입니다.',
@@ -2118,7 +2123,7 @@
     return Exam.mcDec(rng, {
       stem: stem, figs: [], value: ans,
       wrongs: [Math.round(a * k * 10) / 10, ans + 0.1, ans - 0.1, Math.round(a * 10 * k) / 10],
-      expl: a + '은 소수 한 자리 수이고 ' + k + '는 자연수이므로 계산한 값의 소수점은 ' + a +
+      expl: a + decJosa(a, '은', '는') + ' 소수 한 자리 수이고 ' + k + josaNum(k, '은', '는') + ' 자연수이므로 계산한 값의 소수점은 ' + a +
         '의 소수점 아래 자리에 맞춥니다. ' + a + ' × ' + k + ' = ' + ans + '입니다.',
       meta: { num: ans }
     });
@@ -2133,7 +2138,7 @@
     return Exam.mcDec(rng, {
       stem: stem, figs: [], value: ans,
       wrongs: [Math.round(ans * 10 * 10) / 100, Math.round(ans / 10 * 1000) / 1000, ans + 0.1, ans + 1],
-      expl: '□ = ' + prod + ' ÷ ' + d + '입니다. ' + prod + '를 ' + d + '로 나누면 ' + ans + '입니다.',
+      expl: '□ = ' + prod + ' ÷ ' + d + '입니다. ' + prod + '를 ' + d + ro(d) + ' 나누면 ' + ans + '입니다.',
       meta: { num: ans }
     });
   });
@@ -2173,8 +2178,9 @@
   /* 5. 소수 곱셈식의 □ (4점) */
   def('g512decCrypt', function (rng) {
     var t = rng.int(11, 29), k = rng.int(2, 6);
+    if (t % 10 === 0) t += 1;
     var a = t / 10, prod = Math.round(a * k * 100) / 100;
-    var aStr = String(a), pStr = String(prod);
+    var aStr = a.toFixed(1), pStr = String(prod);
     var hideInA = rng.int(0, 1) === 1;
     var shownA = aStr, shownP = pStr, ans = 0;
     if (hideInA) {
