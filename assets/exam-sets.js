@@ -12,6 +12,12 @@
     '9': '1학기 + 2학기 초반',
     '12': '1·2학기 총정리'
   };
+  var G6_NOTE = {
+    '3': '1학기 초반 · 분수의 나눗셈·각기둥과 각뿔',
+    '6': '1학기 총정리 · 소수의 나눗셈·비와 비율',
+    '9': '2학기 중반 · 공간과 입체·비례식',
+    '12': '1·2학기 총정리 · 원·원기둥·경우의 수'
+  };
   var GRADE_LABEL = { 1: '초1', 2: '초2', 3: '초3', 4: '초4', 5: '초5', 6: '초6' };
 
     var PLANS = {
@@ -109,19 +115,29 @@
         + 'g512casePath g512caseOrder g512cutSolid g512optimize g512meanMax'
     },
     /* ---------------- 초6 ---------------- */
+    /* 초6 3·6·9·12월은 초4 6월·12월·초5와 같은 잠수네 사고력 결로 새로 짠 25유형을
+       세트마다 한 번씩만 쓴다 (assets/exam-g6-think.js). 기본 계산만 하는 문제는 없다. */
     6: {
-      '3': 'fracDiv decDiv ratioPercent prismPyramid rectSolid mixedCalc fracMul decMul caseCount '
-        + 'fracDiv decDiv ratioPercent prismPyramid rectSolid mixedCalc fracMul decMul fracDiv decDiv '
-        + 'ratioPercent prismPyramid rectSolid mixedCalc fracDiv decDiv ',
-      '6': 'fracDiv decDiv ratioPercent bandPie rectSolid prismPyramid cubeStack mixedCalc caseCount '
-        + 'meanValue fracDiv decDiv ratioPercent bandPie rectSolid prismPyramid cubeStack mixedCalc '
-        + 'caseCount fracDiv decDiv ratioPercent bandPie rectSolid prismPyramid ',
-      '9': 'fracDiv decDiv ratioPercent proportion fracMul decMul circleArea prismPyramid bandPie '
-        + 'rectSolid cylinderSolid caseCount fracDiv decDiv ratioPercent proportion fracMul decMul '
-        + 'circleArea prismPyramid bandPie rectSolid cylinderSolid proportion circleArea ',
-      '12': 'fracDiv decDiv proportion circleArea cylinderSolid bandPie caseCount cubeStack ratioPercent '
-        + 'meanValue chance fracDiv decDiv proportion circleArea cylinderSolid bandPie caseCount '
-        + 'cubeStack ratioPercent meanValue proportion circleArea cylinderSolid caseCount '
+      '3': 'g63fracDivReverse g63fracDivStrip g63prismEdges g63pyramidApex g63fracCompareDiv '
+        + 'g63fracDivRemainderStory g63fracDivChain g63prismNetCond g63prismFaceSum g63pyramidEdgeSum '
+        + 'g63fracDivMixedCalc g63fracOfRemainder g63fracEqPuzzle g63prismVertexEdgeDiff g63cutPrism '
+        + 'g63fracDivMultiStep g63fracDivArea g63pyramidSideArea g63pyramidNet g63fracDivCompareBox '
+        + 'g63fracDivWordReverse g63prismMaxMin g63fracDivTwice g63fracTelescope g63prismEdgeLengthSum',
+      '6': 'g66decDivQuotRem g66decDivReverse g66percentBar g66ratioSimplify g66decDivWordReverse '
+        + 'g66percentOf g66discountRate g66saltMix g66pieReverse g66ratioThree '
+        + 'g66boxVolume g66surfaceArea g66cutBox g66decDivCompare g66percentTable '
+        + 'g66saltAdd g66mixedConcentration g66percentCompare g66boxChange g66cubePaint '
+        + 'g66percentChange g66concentrationReverse g66twoClassRate g66cutSurface g66ratioPercentMix',
+      '9': 'g69mixDivCond g69stackTotal g69stackTopNum g69proportionBasic g69ratioShare '
+        + 'g69mixDivReverse g69stackFrontMax g69stackViewCount g69proportionStory g69shareThree '
+        + 'g69gearTeeth g69similarPeri g69similarArea g69stackSurface g69ratioDouble '
+        + 'g69mixDivChain g69stackCube g69gearChain g69proportionScale g69shareDifference '
+        + 'g69mixDivInequality g69stackCompare g69similarSum g69gearTime g69shareMix',
+      '12': 'g612circlePeri g612circleArea g612sectorPeri g612cylinderLateral g612casePath '
+        + 'g612shadedRing g612sectorAngle g612cylSurface g612cylVolume g612coneVolume '
+        + 'g612rotation g612speed g612work g612caseSelect g612logicOrder '
+        + 'g612squareQuarter g612arcLength g612cylToCone g612speedReverse g612caseGrid '
+        + 'g612squareFour g612cylCut g612workMix g612logicTruth g612finalPuzzle'
     }
   };
 
@@ -195,7 +211,9 @@
           ? '사고력 25유형 · 1학기 총정리'
           : (grade === 5)
             ? '사고력 25유형 · ' + MONTH_NOTE[m]
-            : MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점';
+            : (grade === 6)
+              ? '사고력 25유형 · ' + G6_NOTE[m]
+              : MONTH_NOTE[m] + ' · 25문항 · 배점 3~6점';
       MathGen.register({
         id: 'exam-' + grade + '-' + m,
         tab: 'exam', grade: String(grade), month: m,

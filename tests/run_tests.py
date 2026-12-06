@@ -35,7 +35,7 @@ def check(cond, msg):
 def load_ctx():
     ctx = quickjs.Context()
     for name in ("qr.js", "generators.js", "renderer.js", "figures.js", "exam-core.js",
-                 "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-g4-6.js", "exam-g5-think.js", "exam-sets.js",
+                 "exam-low.js", "exam-high.js", "exam-g4-think.js", "exam-g4-6.js", "exam-g5-think.js", "exam-g6-think.js", "exam-sets.js",
                  "records.js", "sync.js", "solve.js"):
         src = open(os.path.join(ROOT, "assets", name), encoding="utf-8").read()
         for mod in ("QR", "MathGen", "Render", "Records", "Sync", "Solve", "Fig", "Exam"):
@@ -1578,6 +1578,435 @@ def test_exam_g5(ctx):
     for key, cnt in checked.items():
         check(cnt >= 4, "%s 유형을 충분히 확인하지 못함 (%d)" % (key, cnt))
 
+# ---------------------------------------------------------------- 초6 3·6·9·12월 (사고력 100유형)
+def _g6_surface(grid):
+    """쌓기나무 겉면 수 (바닥 포함) — exam-g6-think.js 의 surfaceFaces 와 같은 계산"""
+    R, C = len(grid), len(grid[0])
+    def h(r, c):
+        if r < 0 or r >= R or c < 0 or c >= C:
+            return 0
+        return grid[r][c]
+    cells = side = 0
+    for r in range(R):
+        for c in range(C):
+            if grid[r][c] > 0:
+                cells += 1
+            side += max(0, grid[r][c] - h(r - 1, c))
+            side += max(0, grid[r][c] - h(r + 1, c))
+            side += max(0, grid[r][c] - h(r, c - 1))
+            side += max(0, grid[r][c] - h(r, c + 1))
+    return 2 * cells + side
+
+
+def _g6_frac(s):
+    """'3 1/3', '5/6', '7' → Fraction"""
+    s = s.strip()
+    if " " in s:
+        w, fr = s.split(" ", 1)
+        n, d = fr.split("/")
+        return Fraction(int(w) * int(d) + int(n), int(d))
+    if "/" in s:
+        n, d = s.split("/")
+        return Fraction(int(n), int(d))
+    return Fraction(s)
+
+
+def _g6_exp(text):
+    """'3/4 ÷ 2' '5 ÷ 2/3' '3/4 ÷ 2/5' → Fraction"""
+    body = text.split(" ÷ ")
+    def one(t):
+        t = t.strip()
+        if "/" in t:
+            return _g6_frac(t)
+        return Fraction(t)
+    a, b = one(body[0]), one(body[1])
+    return a / b
+
+
+def test_exam_g6(ctx):
+    """초6 3·6·9·12월 100유형의 답을 meta 값·문제 문장으로 Python에서 다시 계산해 확인한다."""
+    import math
+    rng = random.Random(20261210)
+    seeds = ["261210-%05d" % rng.randrange(100000) for _ in range(4)]
+    checked = {}
+
+    def want_num(expect, g, tid, p, tol=0.011):
+        checked[g] = checked.get(g, 0) + 1
+        ans = _g5num(p)
+        if isinstance(expect, (int, Fraction)):
+            check(ans is not None and ans == Fraction(expect),
+                  "%s %d번(%s): 답이 틀림 (기대 %s, 표시 %s)" % (tid, p["n"], g, expect, _ex_answer_value(p)))
+        else:
+            check(ans is not None and abs(float(ans) - round(float(expect), 2)) <= tol,
+                  "%s %d번(%s): 답이 틀림 (기대 %s, 표시 %s)" % (tid, p["n"], g, round(float(expect), 2),
+                                                              _ex_answer_value(p)))
+
+    for m in ("3", "6", "9", "12"):
+        tid = "exam-6-" + m
+        for sid in seeds:
+            data = gen(ctx, tid, sid, 25)
+            figs = sum(len(p.get("figs") or []) for p in data["problems"])
+            check(figs >= 12, "%s: 그림이 12개보다 적음 (%d)" % (tid, figs))
+            for p in data["problems"]:
+                g = p.get("genKey")
+                meta = p.get("meta") or {}
+                stem = _ex_parts_text(p.get("stem"))
+                ans = _g5num(p)
+
+                # ---------- 3월 ----------
+                if g == "g63fracDivReverse":
+                    mm = re.search(r"□ ÷ (\d+)/(\d+) = (\d+)일 때", stem)
+                    want_num(Fraction(int(mm.group(3)) * int(mm.group(1)), int(mm.group(2))), g, tid, p)
+                elif g == "g63fracDivStrip":
+                    mm = re.search(r"길이가 (\d+) (\d+)/(\d+) m인 철사를 한 도막의 길이가 (\d+)/(\d+) m", stem)
+                    tot = _g6_frac("%s %s/%s" % (mm.group(1), mm.group(2), mm.group(3)))
+                    piece = Fraction(int(mm.group(4)), int(mm.group(5)))
+                    want_num(tot / piece, g, tid, p)
+                    check(tot % piece == 0, "%s %d번: 나누어떨어지지 않음" % (tid, p["n"]))
+                elif g == "g63prismEdges":
+                    mm = re.search(r"모서리는 모두 (\d+)개", stem)
+                    e = int(mm.group(1))
+                    check(e % 3 == 0, "%s %d번: 모서리가 3의 배수가 아님" % (tid, p["n"]))
+                    want_num(e // 3 + 2, g, tid, p)
+                elif g == "g63pyramidApex":
+                    mm = re.search(r"더하면 (\d+)입니다", stem)
+                    s2 = int(mm.group(1))
+                    check(s2 % 2 == 0, "%s %d번: 변+옆면이 홀수" % (tid, p["n"]))
+                    want_num(s2 // 2 + 1, g, tid, p)
+                elif g == "g63fracCompareDiv":
+                    vals = []
+                    for c in p["choices"]:
+                        vals.append(_g6_exp(_ex_parts_text(c)))
+                    best = max(vals)
+                    check(sum(1 for v in vals if v == best) == 1, "%s %d번: 가장 큰 몫이 하나가 아님" % (tid, p["n"]))
+                    check(_g6_exp(_ex_answer_value(p)) == best,
+                          "%s %d번: 가장 큰 몫을 고르지 않음" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g63fracDivRemainderStory":
+                    mm = re.search(r"우유 (\d+) (\d+)/(\d+) L를 한 병에 (\d+)/(\d+) L씩", stem)
+                    tot = _g6_frac("%s %s/%s" % (mm.group(1), mm.group(2), mm.group(3)))
+                    piece = Fraction(int(mm.group(4)), int(mm.group(5)))
+                    want_num(int(tot / piece), g, tid, p)
+                    check(tot % piece == 0, "%s %d번: 나누어떨어지지 않음" % (tid, p["n"]))
+                elif g == "g63fracDivChain":
+                    mm = re.search(r"어떤 수를 (\d+)/(\d+)로 나누었더니 (\d+)/(\d+)이 되었습니다", stem)
+                    x = Fraction(int(mm.group(3)), int(mm.group(4))) / Fraction(int(mm.group(1)), int(mm.group(2)))
+                    mm2 = re.search(r"1/(\d+)로 나눈 몫", stem)
+                    want_num(x * int(mm2.group(1)), g, tid, p)
+                elif g == "g63prismNetCond":
+                    mm = re.search(r"옆면의 수는 (\d+)개이며, 옆면 한 개의 넓이는 (\d+) cm², 각기둥의 높이는 (\d+) cm", stem)
+                    n, ar, h = int(mm.group(1)), int(mm.group(2)), int(mm.group(3))
+                    want_num(n * (ar // h), g, tid, p)
+                    check(ar % h == 0, "%s %d번: 옆면 넓이가 높이로 나누어지지 않음" % (tid, p["n"]))
+                elif g == "g63prismFaceSum":
+                    mm = re.search(r"모서리의 수를 더하면 (\d+)", stem)
+                    s2 = int(mm.group(1))
+                    n = (s2 - 2) // 4
+                    check((s2 - 2) % 4 == 0, "%s %d번: 면+모서리 합이 4n+2 꼴이 아님" % (tid, p["n"]))
+                    want_num(2 * n, g, tid, p)
+                elif g == "g63pyramidEdgeSum":
+                    mm = re.search(r"한 변의 길이가 (\d+) cm인 정사각형인 각뿔.*합이 (\d+) cm", stem)
+                    a, total = int(mm.group(1)), int(mm.group(2))
+                    want_num((total - 4 * a) // 4, g, tid, p)
+                    check((total - 4 * a) % 4 == 0, "%s %d번: 옆 모서리가 나누어지지 않음" % (tid, p["n"]))
+                elif g == "g63fracDivMixedCalc":
+                    mm = re.search(r"(\d+)/(\d+) ÷ (\d+)/(\d+) \+ (\d+)/(\d+)의", stem)
+                    a = Fraction(int(mm.group(1)), int(mm.group(2)))
+                    b = Fraction(int(mm.group(3)), int(mm.group(4)))
+                    c = Fraction(int(mm.group(5)), int(mm.group(6)))
+                    want_num(a / b + c, g, tid, p)
+                elif g == "g63fracOfRemainder":
+                    mm = re.search(r"사과가 (\d+)개.*전체의 (\d+)/8을.*남은 사과의 (\d+)/5를", stem)
+                    N, f1, f2 = int(mm.group(1)), int(mm.group(2)), int(mm.group(3))
+                    left = Fraction(N) * (1 - Fraction(f1, 8))
+                    want_num(left * (1 - Fraction(f2, 5)), g, tid, p)
+                elif g == "g63fracEqPuzzle":
+                    mm = re.search(r"□ ÷ (\d+)/(\d+) \+ (\d+)/(\d+) = (\d+)/(\d+)일 때", stem)
+                    div = Fraction(int(mm.group(1)), int(mm.group(2)))
+                    add = Fraction(int(mm.group(3)), int(mm.group(4)))
+                    E = Fraction(int(mm.group(5)), int(mm.group(6)))
+                    want_num((E - add) * div, g, tid, p)
+                elif g == "g63prismVertexEdgeDiff":
+                    mm = re.search(r"면의 수보다 (\d+)개 많습니다", stem)
+                    n = int(mm.group(1)) + 2
+                    want_num(3 * n, g, tid, p)
+                elif g == "g63cutPrism":
+                    mm = re.search(r"밑면이 (삼|사|오|육|칠|팔|구|십)각형인 각기둥", stem)
+                    n = {"삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9, "십": 10}[mm.group(1)]
+                    want_num(2 * (n + 2), g, tid, p)
+                elif g == "g63fracDivMultiStep":
+                    mm = re.search(r"주스 (\d+)/(\d+) L를 (\d+)명이.*그중 (\d+)명이", stem)
+                    tot = Fraction(int(mm.group(1)), int(mm.group(2)))
+                    want_num(tot / int(mm.group(3)) * int(mm.group(4)), g, tid, p)
+                elif g == "g63fracDivArea":
+                    mm = re.search(r"넓이가 (\d+)/(\d+) m²인.*세로의 길이가 (\d+)/(\d+) m", stem)
+                    ar = Fraction(int(mm.group(1)), int(mm.group(2)))
+                    h = Fraction(int(mm.group(3)), int(mm.group(4)))
+                    want_num(ar / h, g, tid, p)
+                elif g == "g63pyramidSideArea":
+                    mm = re.search(r"옆면 한 개의 넓이가 (\d+) cm²이고 밑면의 한 변의 길이가 (\d+) cm", stem)
+                    want_num(int(mm.group(1)) * 2 // int(mm.group(2)), g, tid, p)
+                elif g == "g63pyramidNet":
+                    mm = re.search(r"삼각형 (\d+)개로.*밑변의 길이가 (\d+) cm", stem)
+                    want_num(int(mm.group(1)) * int(mm.group(2)), g, tid, p)
+                elif g == "g63fracDivCompareBox":
+                    mm = re.search(r"□ ÷ (\d+)/(\d+)의 몫이 (\d+)보다 작게", stem)
+                    n, d, k = int(mm.group(1)), int(mm.group(2)), int(mm.group(3))
+                    want_num(sum(1 for x in range(1, 61) if Fraction(x * d, n) < k), g, tid, p)
+                elif g == "g63fracDivWordReverse":
+                    mm = re.search(r"어떤 수를 (\d+)/(\d+)로 나누어야.*잘못하여 (\d+)/(\d+)을 곱했더니 ([0-9 /]+?)이 되었습니다", stem)
+                    a = Fraction(int(mm.group(1)), int(mm.group(2)))
+                    wrong = _g6_frac(mm.group(5))
+                    x = wrong / a
+                    want_num(x / a, g, tid, p)
+                elif g == "g63prismMaxMin":
+                    mm = re.search(r"모서리의 수가 (\d+)개보다 적은", stem)
+                    E = int(mm.group(1))
+                    want_num(2 * ((E - 1) // 3), g, tid, p)
+                elif g == "g63fracDivTwice":
+                    mm = re.search(r"주스 (\d+) (\d+)/(\d+) L를 한 통에 (\d+)/(\d+) L씩", stem)
+                    tot = _g6_frac("%s %s/%s" % (mm.group(1), mm.group(2), mm.group(3)))
+                    piece = Fraction(int(mm.group(4)), int(mm.group(5)))
+                    want_num(int(tot / piece) // 2, g, tid, p)
+                elif g == "g63fracTelescope":
+                    mm = re.search(r"1/\((\d+)×(\d+)\)의 값을", stem)
+                    n = int(mm.group(1))
+                    want_num(Fraction(n, n + 1), g, tid, p)
+                elif g == "g63prismEdgeLengthSum":
+                    mm = re.search(r"합이 (\d+) cm입니다.*한 변이 (\d+) cm이고 높이가 (\d+) cm", stem)
+                    T, a, h = int(mm.group(1)), int(mm.group(2)), int(mm.group(3))
+                    want_num(T // (2 * a + h), g, tid, p)
+                    check(T % (2 * a + h) == 0, "%s %d번: 모서리 합이 나누어지지 않음" % (tid, p["n"]))
+
+                # ---------- 6월 ----------
+                elif g == "g66decDivQuotRem":
+                    mm = re.search(r"([\d.]+) ÷ ([\d.]+)의 몫을", stem)
+                    a, b = Fraction(mm.group(1)), Fraction(mm.group(2))
+                    q = int(a / b)
+                    want_num(a - b * q, g, tid, p)
+                    check(b * q <= a, "%s %d번: 몫이 너무 큼" % (tid, p["n"]))
+                elif g == "g66decDivReverse":
+                    mm = re.search(r"□ × ([\d.]+) = ([\d.]+)일 때", stem)
+                    want_num(Fraction(mm.group(2)) / Fraction(mm.group(1)), g, tid, p)
+                elif g == "g66percentBar":
+                    want_num(100 - sum(meta["three"]), g, tid, p)
+                elif g == "g66ratioSimplify":
+                    a, b = meta["a"], meta["b"]
+                    check(_ex_answer_value(p).replace(" ", "") == "%d:%d" % (a, b),
+                          "%s %d번: 비가 틀림 (%s)" % (tid, p["n"], _ex_answer_value(p)))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g66decDivWordReverse":
+                    mm = re.search(r"나누었더니 몫이 (\d+)이고 나머지가 ([\d.]+)이었습니다", stem)
+                    mm2 = re.search(r"어떤 수를 ([\d.]+)로", stem)
+                    want_num(Fraction(mm2.group(1)) * int(mm.group(1)) + Fraction(mm.group(2)), g, tid, p)
+                elif g == "g66percentOf":
+                    mm = re.search(r"정가가 ([\d,]+)원인 물건을 (\d+)% 할인", stem)
+                    want_num(int(mm.group(1).replace(",", "")) * int(mm.group(2)) // 100, g, tid, p)
+                elif g == "g66discountRate":
+                    mm = re.search(r"정가의 (\d+)%를 할인하여 ([\d,]+)원에", stem)
+                    sale = int(mm.group(2).replace(",", ""))
+                    rate = int(mm.group(1))
+                    want_num(Fraction(sale * 100, 100 - rate), g, tid, p)
+                elif g == "g66saltMix":
+                    want_num(Fraction(100 * meta["s"], meta["T"]), g, tid, p)
+                elif g == "g66pieReverse":
+                    want_num(Fraction(meta["amt"] * 100, meta["pct"]), g, tid, p)
+                elif g == "g66ratioThree":
+                    a, b, c, d = meta["a"], meta["b"], meta["c"], meta["d"]
+                    x, y, z = a * c, b * c, b * d
+                    g0 = math.gcd(math.gcd(x, y), z)
+                    check(_ex_answer_value(p).replace(" ", "") == "%d:%d:%d" % (x // g0, y // g0, z // g0),
+                          "%s %d번: 세 수의 비가 틀림 (%s)" % (tid, p["n"], _ex_answer_value(p)))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g66boxVolume":
+                    want_num(Fraction(meta["V"], meta["A"]), g, tid, p)
+                elif g == "g66surfaceArea":
+                    w, d, h = meta["w"], meta["d"], meta["h"]
+                    want_num(2 * (w * d + w * h + d * h), g, tid, p)
+                elif g == "g66cutBox":
+                    w, d, h, s2 = meta["w"], meta["d"], meta["h"], meta["s"]
+                    want_num(w * d * h - s2 ** 3, g, tid, p)
+                elif g == "g66decDivCompare":
+                    vals = []
+                    for c in p["choices"]:
+                        t = _ex_parts_text(c)
+                        a, b = t.split(" ÷ ")
+                        vals.append(Fraction(a) / Fraction(b))
+                    check(_g6_exp(_ex_answer_value(p)) == max(vals),
+                          "%s %d번: 몫이 가장 큰 식이 아님" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g66percentTable":
+                    want_num(Fraction(100 * meta["a"], meta["tot"]), g, tid, p)
+                elif g == "g66saltAdd":
+                    T, pct, add = meta["T"], meta["pct"], meta["add"]
+                    want_num(Fraction(100 * (T * pct // 100 + add), T + add), g, tid, p)
+                elif g == "g66mixedConcentration":
+                    T1, p1, T2, p2 = meta["T1"], meta["p1"], meta["T2"], meta["p2"]
+                    want_num(Fraction(100 * (T1 * p1 + T2 * p2), 100 * (T1 + T2)), g, tid, p)
+                elif g == "g66percentCompare":
+                    a, b = meta["a"], meta["b"]
+                    g0 = math.gcd(a, b)
+                    check(_ex_answer_value(p).replace(" ", "") == "%d:%d" % (b // g0, a // g0),
+                          "%s %d번: 두 수의 비가 틀림 (%s)" % (tid, p["n"], _ex_answer_value(p)))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g66boxChange":
+                    want_num(Fraction(meta["a"] * meta["b"], meta["c"]), g, tid, p)
+                elif g == "g66cubePaint":
+                    want_num(6 * meta["a"] ** 2 * meta["cost"], g, tid, p)
+                elif g == "g66percentChange":
+                    want_num(Fraction((100 - meta["p"]) * (100 - meta["q"]), 100), g, tid, p)
+                elif g == "g66concentrationReverse":
+                    want_num(Fraction(meta["w"] * meta["p"], 100 - meta["p"]), g, tid, p)
+                elif g == "g66twoClassRate":
+                    n1, n2, p1, p2 = meta["n1"], meta["n2"], meta["p1"], meta["p2"]
+                    want_num(Fraction(n1 * p1 + n2 * p2, n1 + n2), g, tid, p)
+                elif g == "g66cutSurface":
+                    check(_ex_answer_value(p) == "변하지 않는다", "%s %d번: 겉넓이 결론이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g66ratioPercentMix":
+                    pct = Fraction(meta["p"] * meta["q"], 100)
+                    want_num(Fraction(meta["c"] * 100 * 100, meta["p"] * meta["q"]), g, tid, p)
+                    check(Fraction(meta["c"]) / (pct / 100) == Fraction(meta["c"] * 100 * 100, meta["p"] * meta["q"]),
+                          "%s %d번: 백분율 계산이 맞지 않음" % (tid, p["n"]))
+
+                # ---------- 9월 ----------
+                elif g == "g69mixDivCond":
+                    mm = re.search(r"(\d+)/(\d+) ÷ ([\d.]+)의 몫을", stem)
+                    want_num(Fraction(int(mm.group(1)), int(mm.group(2))) / Fraction(mm.group(3)), g, tid, p)
+                elif g == "g69stackTotal":
+                    want_num(sum(sum(r) for r in meta["grid"]), g, tid, p)
+                elif g == "g69stackTopNum":
+                    total = meta["total"]
+                    rest = sum(sum(r) for r in meta["grid"])
+                    want_num(total - (rest - ans), g, tid, p)
+                elif g == "g69proportionBasic":
+                    mm = re.search(r"(\d+) : (\d+) = (\d+) : □", stem)
+                    a, b, x = int(mm.group(1)), int(mm.group(2)), int(mm.group(3))
+                    want_num(Fraction(b * x, a), g, tid, p)
+                elif g == "g69ratioShare":
+                    want_num(meta["b"] * meta["unit"], g, tid, p)
+                elif g == "g69mixDivReverse":
+                    mm = re.search(r"□ ÷ ([\d.]+) = (\d+)/(\d+)일 때", stem)
+                    want_num(Fraction(int(mm.group(2)), int(mm.group(3))) * Fraction(mm.group(1)), g, tid, p)
+                elif g == "g69stackFrontMax":
+                    f, s2 = meta["front"], meta["side"]
+                    want_num(sum(min(x, y) for y in s2 for x in f), g, tid, p)
+                elif g == "g69stackViewCount":
+                    want_num(sum(meta["front"]), g, tid, p)
+                elif g == "g69proportionStory":
+                    mm = re.search(r"(\d+)시간 동안 (\d+) km를 달렸습니다.*?이 빠르기로 (\d+)시간", stem)
+                    want_num(Fraction(int(mm.group(2)) * int(mm.group(3)), int(mm.group(1))), g, tid, p)
+                elif g == "g69shareThree":
+                    want_num(max(meta["p"]) * meta["unit"], g, tid, p)
+                elif g == "g69gearTeeth":
+                    want_num(Fraction(meta["turns"] * meta["t1"], meta["t2"]), g, tid, p)
+                elif g == "g69similarPeri":
+                    want_num(Fraction(meta["p1"] * meta["b"], meta["a"]), g, tid, p)
+                elif g == "g69similarArea":
+                    want_num(Fraction(meta["ar1"] * meta["b"] ** 2, meta["a"] ** 2), g, tid, p)
+                elif g == "g69stackSurface":
+                    want_num(_g6_surface(meta["grid"]), g, tid, p)
+                elif g == "g69ratioDouble":
+                    a, b, c, d = meta["a"], meta["b"], meta["c"], meta["d"]
+                    want_num(Fraction(c * b - d * a, d - c), g, tid, p)
+                elif g == "g69mixDivChain":
+                    mm = re.search(r"(\d+)/(\d+) ÷ ([\d.]+) ÷ (\d+)/(\d+)의", stem)
+                    v = Fraction(int(mm.group(1)), int(mm.group(2))) / Fraction(mm.group(3))
+                    want_num(v / Fraction(int(mm.group(4)), int(mm.group(5))), g, tid, p)
+                elif g == "g69stackCube":
+                    want_num(6 * meta["n"] ** 2, g, tid, p)
+                    check(meta["total"] == meta["n"] ** 3, "%s %d번: 정육면체 개수가 맞지 않음" % (tid, p["n"]))
+                elif g == "g69gearChain":
+                    want_num(Fraction(meta["turns"] * meta["t1"], meta["t3"]), g, tid, p)
+                elif g == "g69proportionScale":
+                    want_num(Fraction(meta["cm"] * meta["scale"], 100000), g, tid, p)
+                elif g == "g69shareDifference":
+                    want_num((meta["a"] + meta["b"]) * meta["unit"], g, tid, p)
+                elif g == "g69mixDivInequality":
+                    want_num(sum(1 for x in range(1, 61) if x * meta["dd"] < meta["k"] * meta["dn"]), g, tid, p)
+                elif g == "g69stackCompare":
+                    f1, f2 = meta["f1"], meta["f2"]
+                    check(_ex_answer_value(p) == ("가" if f1 > f2 else "나"),
+                          "%s %d번: 겉면이 더 많은 모양이 아님 (%s/%s)" % (tid, p["n"], f1, f2))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g69similarSum":
+                    a, b = meta["a"], meta["b"]
+                    want_num(Fraction(meta["sum"] * b ** 2, a ** 2 + b ** 2), g, tid, p)
+                elif g == "g69gearTime":
+                    want_num(meta["L"] // meta["t1"], g, tid, p)
+                    check(meta["L"] == meta["t1"] * meta["t2"] // math.gcd(meta["t1"], meta["t2"]),
+                          "%s %d번: 최소공배수가 틀림" % (tid, p["n"]))
+                elif g == "g69shareMix":
+                    want_num(sum(meta["p"]) * meta["unit"], g, tid, p)
+
+                # ---------- 12월 ----------
+                elif g == "g612circlePeri":
+                    want_num(3.14 * meta["d"], g, tid, p)
+                elif g == "g612circleArea":
+                    want_num(3.14 * meta["r"] ** 2, g, tid, p)
+                elif g == "g612sectorPeri":
+                    want_num(2 * meta["r"] + 2 * 3.14 * meta["r"] * meta["deg"] / 360, g, tid, p)
+                elif g == "g612cylinderLateral":
+                    want_num(2 * 3.14 * meta["r"] * meta["h"], g, tid, p)
+                elif g == "g612casePath":
+                    want_num(math.comb(meta["w"] + meta["h"], meta["w"]), g, tid, p)
+                elif g == "g612shadedRing":
+                    R, r = meta["R"], meta["r"]
+                    want_num(3.14 * (R * R - r * r), g, tid, p)
+                elif g == "g612sectorAngle":
+                    have = 3.14 * meta["r"] ** 2 * meta["deg"] / 360
+                    check(abs(have - meta["area"]) < 0.011, "%s %d번: 부채꼴 넓이가 틀림" % (tid, p["n"]))
+                    want_num(meta["deg"], g, tid, p)
+                elif g == "g612cylSurface":
+                    r, h = meta["r"], meta["h"]
+                    want_num(2 * 3.14 * r * r + 2 * 3.14 * r * h, g, tid, p)
+                elif g == "g612cylVolume":
+                    want_num(3.14 * meta["r"] ** 2 * meta["h"], g, tid, p)
+                elif g == "g612coneVolume":
+                    want_num(3.14 * meta["r"] ** 2 * meta["h"] / 3, g, tid, p)
+                elif g == "g612rotation":
+                    want_num(3.14 * meta["w"] ** 2 * meta["h"], g, tid, p)
+                elif g == "g612speed":
+                    want_num(meta["speed"] * meta["min"] / 60, g, tid, p)
+                elif g == "g612work":
+                    a, b = meta["a"], meta["b"]
+                    want_num(1 / (1 / a + 1 / b), g, tid, p)
+                elif g == "g612caseSelect":
+                    want_num(meta["boys"] * meta["girls"], g, tid, p)
+                elif g == "g612logicOrder":
+                    check(_ex_answer_value(p) == "가, 다, 나", "%s %d번: 순서가 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g612squareQuarter":
+                    s2 = meta["s"]
+                    want_num(2 * 3.14 * s2 * s2 / 4 - s2 * s2, g, tid, p)
+                elif g == "g612arcLength":
+                    want_num(2 * 3.14 * meta["r"] * meta["deg"] / 360, g, tid, p)
+                elif g == "g612cylToCone":
+                    want_num(3.14 * meta["r"] ** 2 * meta["h"] / 3, g, tid, p)
+                elif g == "g612speedReverse":
+                    a, b = meta["a"], meta["b"]
+                    want_num(2 * a * b / (a + b), g, tid, p)
+                elif g == "g612caseGrid":
+                    want_num(math.comb(meta["w"] + meta["h"], meta["h"]), g, tid, p)
+                elif g == "g612squareFour":
+                    s2 = meta["s"]
+                    want_num(s2 * s2 - 3.14 * (s2 / 2) ** 2, g, tid, p)
+                elif g == "g612cylCut":
+                    want_num(2 * meta["r"] * meta["h"], g, tid, p)
+                elif g == "g612workMix":
+                    a, b, x = meta["a"], meta["b"], meta["x"]
+                    want_num((1 - Fraction(x, a)) * b, g, tid, p)
+                elif g == "g612logicTruth":
+                    check(_ex_answer_value(p) == "가", "%s %d번: 범인이 다름" % (tid, p["n"]))
+                    checked[g] = checked.get(g, 0) + 1
+                elif g == "g612finalPuzzle":
+                    want_num(3.14 * meta["r"] ** 2 * meta["pct"] / 100, g, tid, p)
+
+    # 100유형을 모두 다시 계산해 보았는지
+    check(len(checked) >= 95, "초6 세트에서 다시 계산해 확인한 유형이 너무 적음 (%d)" % len(checked))
+    for key, cnt in checked.items():
+        check(cnt >= 4, "%s 유형을 충분히 확인하지 못함 (%d)" % (key, cnt))
+
 def test_determinism(ctx, ids, sheets):
     for tid in ids:
         a = ctx.eval("JSON.stringify(MathGen.generate(%s,'261202-29806',10))" % json.dumps(tid))
@@ -2121,7 +2550,7 @@ def test_wiring():
     check(html.find("records.js") < html.find("assets/app.js"), "records.js 가 app.js 보다 뒤에 있음")
     check("'./assets/records.js'" in sw, "sw.js 캐시 목록에 records.js 가 없음")
     check("'./assets/sync.js'" in sw, "sw.js 캐시 목록에 sync.js 가 없음")
-    check("math-practice-v13" in sw, "sw.js 캐시 버전이 v13 이 아님")
+    check("math-practice-v14" in sw, "sw.js 캐시 버전이 v14 가 아님")
     check('id="recOverlay"' in html and 'id="recBody"' in html, "기록 화면 요소가 없음")
     for name in re.findall(r'assets/[a-z.]+\.(?:js|css)', html):
         check(os.path.exists(os.path.join(ROOT, name)), "%s 파일이 없음" % name)
@@ -2142,7 +2571,7 @@ def test_wiring():
     # ---------- 심화·경시 탭 연결 ----------
     for name in ("assets/figures.js", "assets/exam-core.js", "assets/exam-low.js",
                  "assets/exam-high.js", "assets/exam-g4-think.js", "assets/exam-g4-6.js",
-                 "assets/exam-g5-think.js", "assets/exam-sets.js"):
+                 "assets/exam-g5-think.js", "assets/exam-g6-think.js", "assets/exam-sets.js"):
         check(name in html, "index.html 에 %s 가 없음" % name)
         check(("'./%s'" % name) in sw, "sw.js 캐시 목록에 %s 가 없음" % name)
         check(html.find(name) < html.find("assets/app.js"), "%s 가 app.js 보다 뒤에 있음" % name)
@@ -2860,6 +3289,7 @@ def main():
     test_exam_sets(ctx)
     test_exam_g46(ctx)
     test_exam_g5(ctx)
+    test_exam_g6(ctx)
     test_determinism(ctx, ids, seeds)
     test_qr(ctx)
     test_render(ctx)
