@@ -471,31 +471,36 @@
      ================================================================ */
   def('g4digitalRead', function (rng) {
     var MAP = { '0': '0', '1': '1', '2': '2', '5': '5', '6': '9', '8': '8', '9': '6' };
-    var pool = ['0', '1', '2', '5', '6', '8', '9'];
-    var ds = [rng.int(1, 6), rng.int(1, 6), rng.int(1, 6)];
-    var num = ds.map(function (i) { return pool[i % pool.length]; }).join('');
-    if (num.charAt(0) === '0' || num.charAt(2) === '0') num = '269';
-    var rev = num.split('').reverse().join('');
-    var correct = rev.split('').map(function (c) { return MAP[c]; }).join('');
+    var MIRROR = { '0': '0', '1': '1', '2': '5', '5': '2', '6': '9', '8': '8', '9': '6' };
+    var pool = ['1', '2', '5', '6', '8', '9'];
+    var num = '', correct = '', guard = 0;
+    while (guard++ < 60) {
+      var ds = [rng.int(0, 5), rng.int(0, 5), rng.int(0, 5)];
+      num = ds.map(function (i) { return pool[i]; }).join('');
+      correct = num.split('').reverse().map(function (c) { return MAP[c]; }).join('');
+      if (correct === num) continue;          /* 180° 돌려도 그대로인 수는 피한다 */
+      if (correct.charAt(0) === '0') continue;
+      break;
+    }
+    if (!correct || correct === num) { num = '269'; correct = '692'; }
     var same = num.split('').map(function (c) { return MAP[c]; }).join('');
     var upside = num.split('').reverse().join('');
-    var flip = num.split('').reverse().map(function (c) {
-      return ({ '0': '0', '1': '1', '2': '5', '5': '2', '6': '9', '8': '8', '9': '6' })[c];
-    }).join('');
-    var mirror = num.split('').map(function (c) {
-      return ({ '0': '0', '1': '1', '2': '5', '5': '2', '6': '9', '8': '8', '9': '6' })[c];
-    }).join('');
+    var flip = num.split('').reverse().map(function (c) { return MIRROR[c]; }).join('');
+    var mirror = num.split('').map(function (c) { return MIRROR[c]; }).join('');
     var wrongs = [];
     function add(w) {
       if (!w || w === correct || wrongs.indexOf(w) >= 0) return;
+      if (!/^[0-9]{3}$/.test(w)) return;
       wrongs.push(w);
     }
     add(same); add(upside); add(flip); add(mirror);
     add(correct.charAt(2) + correct.charAt(1) + correct.charAt(0));
     add(correct.charAt(0) + correct.charAt(2) + correct.charAt(1));
     add(correct.charAt(1) + correct.charAt(0) + correct.charAt(2));
-    add(String(Number(correct) + 100));
-    add(String(Number(correct) - 10));
+    var base = Number(correct);
+    [100, -100, 10, -10, 1, -1, 11, -11, 40, -40].forEach(function (d) {
+      if (wrongs.length < 6 && base + d >= 100 && base + d <= 999) add(String(base + d));
+    });
     var stem = ['다음 수를 시계 방향으로 180°만큼 돌리면 어떤 수가 됩니까?'];
     return mc(rng, {
       stem: stem, figs: fig(sevenSeg(num)),
@@ -638,6 +643,7 @@
       if (cnt === 1) { cards = five; left = idx; }
     }
     if (left === null) {
+      d = 9;
       cards = [{ w: 4, n: 7, d: 9 }, { w: 1, n: 2, d: 9 }, { w: 2, n: 7, d: 9 }, { w: 3, n: 7, d: 9 }, { w: 2, n: 2, d: 9 }];
       left = 0;
     }
@@ -772,7 +778,7 @@
       }
       if (sols.length === 1) sol = sols[0];
     }
-    if (!sol) { sol = [6, 9, 3, 306, 43]; }
+    if (!sol) sol = [0, 6, 3, 306, 43];   /* 306 × 43 = 13158 (A=0, B=6, C=3) */
     var show = [String(sol[3]), String(sol[4]), String(sol[3] * (sol[4] % 10)),
       String(sol[3] * Math.floor(sol[4] / 10)), String(sol[3] * sol[4])];
     function maskLine(ln, isA, isB) {
