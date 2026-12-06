@@ -88,7 +88,8 @@ def main():
         key_title = page.eval_on_selector("#ovTitle", "e => e.textContent")
         print("  정답·해설:", key_title, "| 문항", items)
         page.screenshot(path=os.path.join(out, "g4-6-live-06-key.png"))
-        page.evaluate("document.getElementById('ovBody').scrollTop += 900")
+        page.evaluate("var b=document.getElementById('ovBody');b.scrollTop=b.scrollTop+900;"
+                      "var o=document.getElementById('overlay');o.scrollTop=o.scrollTop+900;")
         page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(out, "g4-6-live-07-key.png"))
         page.click("#ovClose")
