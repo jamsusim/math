@@ -99,10 +99,10 @@
         + 'g56compoundArea g56fracBetween g56seqSum g56shadedArea g56fenceMax',
       '9': 'g59roundRange g59ceilDivide g59approxMul g59fracTimesWhole g59fracTimesFrac '
         + 'g59mixedMul g59mulCompare g59fracOfFraction g59fracMulWhole g59minuteFraction '
-        + 'g59fracMul3 g59congruent g59congruentAngle g59symAxes g59symPoint '
+        + 'g59fracChain g59congruent g59congruentAngle g59symAxes g59symPoint '
         + 'g59pointSym g59symAngle g59symPerimeter g59symArea g59regularSym '
         + 'g59bothSym g59roundSum g59symOverlap g59mulInequality g59findError',
-      '12': 'g512decMulDigit g512decPlace g512decCompare g512decArea g512decCrypt '
+      '12': 'g512decRange g512decPlace g512decCompare g512decArea g512decCrypt '
         + 'g512decReverse g512edgeSum g512cubeFace g512netSolid g512netOpposite '
         + 'g512surfaceArea g512cubeSurface g512stackCount g512stackSurface g512meanTable '
         + 'g512meanReverse g512meanMove g512chanceBag g512diceChance g512chanceAdd '

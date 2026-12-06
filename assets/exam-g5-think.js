@@ -1600,20 +1600,25 @@
     });
   });
 
-  /* 6. 대분수 × 자연수 (4점) */
+  /* 6. 대분수 × 자연수 (겹친 부분) (4점) */
   def('g59mixedMul', function (rng) {
     var w = rng.int(1, 3), d = rng.pick([3, 4, 5]), n = rng.int(1, d - 1), k = rng.int(2, 4);
-    var num = (w * d + n) * k;
-    var stem = [w + ' ' + n + '/' + d + ' × ' + k + '의 값을 대분수로 나타내시오.'];
-    var tok = Exam.fracTok(num, d);
+    var whole = (w * d + n) * k;
+    var ovD = rng.pick([d, 2 * d]), ovN = 1;
+    var num = whole * ovD - (k - 1) * ovN * d;
+    var den = d * ovD;
+    var stem = [w + ' ' + n + '/' + d + ' m인 리본 ' + k + '개를 이어 붙이는데 이웃한 리본끼리 ' + ovN + '/' + ovD +
+      ' m씩 겹치게 하였습니다. 이어 붙인 리본의 길이는 몇 m입니까?'];
+    var tok = Exam.fracTok(num, den);
     return mc(rng, {
       stem: stem, figs: [], correct: tok,
-      wrongs: uniqTokens(tok, [Exam.fracTok(num + 1, d), Exam.fracTok(num - 1, d),
-        Exam.fracTok(w * k * d + n, d), Exam.fracTok(num, d + 1)], num, d),
-      expl: w + ' ' + n + '/' + d + ' = ' + (w * d + n) + '/' + d + '이므로 ' + (w * d + n) + '/' + d +
-        ' × ' + k + ' = ' + num + '/' + d + '입니다. ' + num + '/' + d + '를 대분수로 나타내면 ' +
-        Exam.text(tok) + '입니다.',
-      meta: { nn: num, dd: d }
+      wrongs: uniqTokens(tok, [Exam.fracTok(whole, d), Exam.fracTok(num + 1, den),
+        Exam.fracTok(whole * ovD + ovN * d, den), Exam.fracTok(whole, d + 1)], num, den),
+      expl: w + ' ' + n + '/' + d + ' m짜리 ' + k + '개를 그냥 이으면 ' + (w * d + n) + '/' + d + ' × ' + k +
+        ' = ' + whole + '/' + d + ' m입니다. 리본 ' + k + '개를 이으면 겹치는 곳이 ' + (k - 1) + '군데이고 ' +
+        '겹친 길이는 모두 ' + ovN + '/' + ovD + ' × ' + (k - 1) + ' m입니다. 따라서 ' + whole + '/' + d + ' − ' +
+        (k - 1) + ' × ' + ovN + '/' + ovD + ' = ' + Exam.text(tok) + ' m입니다.',
+      meta: { nn: num, dd: den }
     });
   });
 
@@ -1679,19 +1684,18 @@
       { num: mins });
   });
 
-  /* 11. 세 분수의 곱 (4점) */
-  def('g59fracMul3', function (rng) {
-    var a = [rng.int(1, 2), rng.pick([3, 4, 5])];
-    var b = [rng.int(1, 2), rng.pick([3, 4, 5])];
-    var c = [rng.int(1, 2), rng.pick([3, 4, 5])];
-    var num = a[0] * b[0] * c[0], den = a[1] * b[1] * c[1];
-    var stem = [a[0] + '/' + a[1] + ' × ' + b[0] + '/' + b[1] + ' × ' + c[0] + '/' + c[1] + '의 값을 구하시오.'];
+  /* 11. 이어지는 분수의 곱 (4점) */
+  def('g59fracChain', function (rng) {
+    var k = rng.int(4, 7);
+    var parts = [];
+    for (var i = 1; i <= k; i++) parts.push(i + '/' + (i + 1));
+    var stem = [parts.join(' × ') + '의 값을 구하시오.'];
     return fracMC(rng, {
-      stem: stem, figs: [], n: num, d: den,
-      wrongs: [[num + 1, den], [num, den + 1], [a[0] + b[0] + c[0], den], [num * 2, den]],
-      expl: '분자끼리, 분모끼리 곱합니다. (' + a[0] + ' × ' + b[0] + ' × ' + c[0] + ') / (' + a[1] + ' × ' +
-        b[1] + ' × ' + c[1] + ') = ' + num + '/' + den + '입니다.',
-      meta: { nn: num, dd: den }
+      stem: stem, figs: [], n: 1, d: k + 1,
+      wrongs: [[1, k], [1, k + 2], [k, k + 1], [2, k + 1]],
+      expl: '앞 분수의 분모와 뒤 분수의 분자가 차례로 약분됩니다. ' + k + '개를 곱하면 맨 앞의 분자 1과 ' +
+        '맨 뒤의 분모 ' + (k + 1) + '만 남으므로 1/' + (k + 1) + '입니다.',
+      meta: { nn: 1, dd: k + 1 }
     });
   });
 
@@ -2115,18 +2119,27 @@
     return svg(W, H, s, 'fig-stack');
   }
 
-  /* 1. 소수 × 자연수 (3점) */
-  def('g512decMulDigit', function (rng) {
-    var a = rng.int(11, 89) / 10, k = rng.int(3, 9);
-    var ans = Math.round(a * k * 100) / 100;
-    var stem = [a + ' × ' + k + '의 값을 구하시오.'];
-    return Exam.mcDec(rng, {
-      stem: stem, figs: [], value: ans,
-      wrongs: [Math.round(a * k * 10) / 10, ans + 0.1, ans - 0.1, Math.round(a * 10 * k) / 10],
-      expl: a + decJosa(a, '은', '는') + ' 소수 한 자리 수이고 ' + k + josaNum(k, '은', '는') + ' 자연수이므로 계산한 값의 소수점은 ' + a +
-        '의 소수점 아래 자리에 맞춥니다. ' + a + ' × ' + k + ' = ' + ans + '입니다.',
-      meta: { num: ans }
-    });
+  /* 1. 소수를 곱했을 때의 범위 (3점) */
+  def('g512decRange', function (rng) {
+    var k = 0, P = 0, list = [], guard = 0;
+    while (guard++ < 200) {
+      k = rng.pick([3, 4, 5, 6, 7]);
+      P = rng.int(3, 9);
+      list = [];
+      for (var n = 1; n <= 99; n++) {
+        var x = n / 10;
+        if (x > P / k && x < (P + 1) / k) list.push(x);
+      }
+      if (list.length >= 2 && list.length <= 5) break;
+    }
+    if (!list.length) { k = 4; P = 6; list = [1.6, 1.7]; }
+    var stem = ['어떤 소수를 ' + k + '배 했더니 ' + P + '보다 크고 ' + (P + 1) +
+      '보다 작은 수가 되었습니다. 이런 소수 중에서 소수 첫째 자리까지 있는 소수는 모두 몇 개입니까?'];
+    return mcNum(rng, stem, [], list.length, '개', [list.length + 1, list.length - 1, list.length + 2, k],
+      P + '보다 크고 ' + (P + 1) + '보다 작은 수를 ' + k + '로 나누면 ' + (Math.round(P / k * 100) / 100) +
+      '보다 크고 ' + (Math.round((P + 1) / k * 100) / 100) + '보다 작습니다. 이 범위에서 소수 첫째 자리까지 있는 소수는 ' +
+      list.join(', ') + '로 모두 ' + list.length + '개입니다.',
+      { num: list.length, k: k, P: P });
   });
 
   /* 2. 소수 곱셈 역산 (3점) */
